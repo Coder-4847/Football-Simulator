@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Downloads the raw source data used by build_body.py and build_motion.py into tools/.cache (not committed).
+set -euo pipefail
+cd "$(dirname "$0")"; mkdir -p .cache/tg .cache/cmu; cd .cache
+MH=https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data
+CMU=https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data
+curl -sfLo mh_base.obj "$MH/3dobjs/base.obj"
+for f in default.mhskel default_weights.mhw; do curl -sfLo "$f" "$MH/rigs/$f"; done
+for t in caucasian-male-young african-male-young asian-male-young universal-male-young-averagemuscle-averageweight universal-male-young-maxmuscle-averageweight universal-male-young-averagemuscle-minweight proportions/male-young-averagemuscle-averageweight-idealproportions; do
+  curl -sfLo "tg/$(basename "$t").target" "$MH/targets/macrodetails/$t.target"; done
+for s in 009:12 016:58 035:34 038:4 069:75 102:33 105:62 127:38 141:34 143:42; do
+  d=${s%:*}; p=$(printf %02d $((10#$d))); for i in $(seq 1 "${s#*:}"); do echo "$CMU/$d/${p}_$(printf %02d "$i").bvh"; done
+done | (cd cmu && xargs -P 16 -n 1 curl -sfLO)

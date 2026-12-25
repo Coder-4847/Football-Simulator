@@ -1,17 +1,5 @@
-import './ui/theme.css';
-import { App } from './ui/app';
-
-const params = new URLSearchParams(location.search);
-const root = document.getElementById('app')!;
-if (params.get('debug') === 'pose') {
-  const canvas = document.createElement('canvas'); root.appendChild(canvas);
-  void import('./debug/posegrid').then((m) => m.poseGrid(canvas));
-} else if (params.get('debug') === 'match') {
-  const canvas = document.createElement('canvas'); const wrap = document.createElement('div'); wrap.appendChild(canvas); root.appendChild(wrap);
-  void import('./debug/matchpreview').then((m) => m.matchPreview(canvas, params));
-} else {
-  const app = new App(root);
-  (window as unknown as { __app: App }).__app = app;
-  void import('./ui/extra').then((m) => m.registerExtras(app)).catch(() => undefined);
-  void app.boot();
-}
+import '@fontsource/barlow-condensed/600.css'; import '@fontsource/barlow-condensed/700.css'; import '@fontsource/barlow-condensed/800.css'; import '@fontsource/barlow/500.css'; import '@fontsource/barlow/600.css';
+import './ui/style.css';
+import { Game } from './game/game';
+const g = new Game(); g.boot().catch((e: unknown) => { console.error(e); const p = document.querySelector('#load p'); if (p) p.textContent = 'Could not start. This game needs WebGL 2: try an up-to-date Chrome, Edge or Firefox with graphics acceleration on.'; });
+(window as unknown as { game: Game }).game = g;

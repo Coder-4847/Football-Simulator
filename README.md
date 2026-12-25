@@ -1,48 +1,49 @@
 # Football Simulator
 
-A football (soccer) **manager** game that runs entirely in your browser. Pick a club, set the formation, lineup and tactics, buy and sell players, then watch the match play out on a goal-to-goal top-down pitch — in about a minute. There is no player control: you manage, the squad plays.
+A 3D football game for the browser, built for a controller. It is being rebuilt from scratch in six stages; see [PLAN.md](PLAN.md).
 
-**Everything in the game is fictional and procedurally generated** — clubs, leagues, nations, players, kits, stadiums and sponsors. There are no real names, trademarks or licensed assets, and no third-party media files (audio is synthesised in the browser).
+**Stage 1 is done:** one player who moves properly, on a full pitch in a stadium.
+
+## Play
+
+| Action | Keyboard | Xbox | PlayStation |
+|---|---|---|---|
+| Move | W A S D / arrows | LS | L stick |
+| Walk | hold X | LS half way | L stick half way |
+| Sprint | Shift | RT | R2 |
+| Jockey (stay square, shuffle) | C | LT | L2 |
+| Change camera | V | View | Create |
+| Restart drill | R | D-pad up | D-pad up |
+| Pause | Esc | Menu | Options |
+
+Free training gives you the whole pitch. Movement drills are three timed courses with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
 
 ## Run it
 
 ```bash
 npm install
-npm run dev          # http://localhost:5173
-npm run build        # production build in dist/
-npm test             # vitest unit/sim tests
-npm run test:e2e     # Playwright smoke tests (builds + previews first)
+npm run dev
 ```
 
-If Playwright's browser download is unavailable, point it at any Chromium: `PW_CHROMIUM=/path/to/chrome npm run test:e2e`.
+`npm test` checks movement feel and animation quality without graphics. `npm run build` makes the production build.
 
-Debug pages: `/?debug=pose` (contact sheet of every figure animation), `/?debug=match&tod=night&weather=rain&stadium=3&q=High&cam=drone` (AI vs AI with a chosen look).
+## How it works
 
-## Deploy to GitHub Pages
-
-`.github/workflows/deploy.yml` typechecks, tests, builds with `VITE_BASE=/<repo>/` and publishes `dist/` on every push to `main`. Enable *Settings → Pages → Source: GitHub Actions*. For other hosts set `VITE_BASE` (default `/`, or `/<repo>/` when `GITHUB_REPOSITORY` is set).
-
-## What is in it
-
-| Area | Notes |
+| Folder | What it does |
 |---|---|
-| Landing page (`src/ui/app.ts`, `backdrop.ts`) | A live AI-vs-AI match plays behind the menu; continue-career card, exhibition, tournament, settings |
-| Career (`src/manager`, `src/ui/career.ts`) | 5 leagues × 2 divisions, fixtures, tables, cups, promotion/relegation, transfers with an AI market, scouting, finances and facilities, youth, board objectives, job offers, save/export/import. Simulation runs in a Web Worker |
-| Manager tools (`src/ui/components.ts`) | Formation picker, drag-to-swap pitch lineup editor, tactics sliders and style presets, opposition report, head-to-head compare, player cards, training focus |
-| Match engine (`src/match`) | Custom ball physics, fixed 60 Hz step, rules (offside, fouls, advantage, cards, penalties, set pieces, injuries, subs, added time, extra time, shootouts, optional VAR), formation-based team AI with roles/tactics, keeper AI. Runs headless |
-| Match viewer (`src/render`, `src/ui/session.ts`) | Canvas 2D goal-to-goal camera (plus two follow cameras), procedural figures, 8 stadium styles, weather, day/dusk/night, speed control, fast-forward, live tactics and substitutions, half-time and full-time reports |
-| Modes | Career, Exhibition match (any two clubs), Tournament (group + knockout or cup) |
+| `src/sim` | Movement physics at 120 Hz. Humans and AI will share the same controller input. |
+| `src/anim` | Motion matching over 276 clips (and their mirror images), smooth transitions, foot locking |
+| `src/render` | Player, kits, pitch, stadium, lighting, cameras |
+| `src/game`, `src/ui`, `src/input` | Modes, drills, menus, HUD, controller and keyboard |
+| `tools` | Python pipeline that builds the player and animation data |
 
-## Match pacing
+To rebuild the assets: `pip install numpy scipy pillow`, `tools/fetch.sh`, then `npm run assets`.
 
-The engine simulates a full match, but it runs time-compressed (4× base). Match length is a setting:
+## Credits
 
-| Length | Simulated halves | Real time at 1× |
-|---|---|---|
-| Blitz | 2 × 1.5 min | ~45 s |
-| Standard (default) | 2 × 2.5 min | ~75 s |
-| Extended | 2 × 4 min | ~2 min |
+- **Motion capture:** The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. BVH conversion by Bruce Hahne.
+- **Player body:** [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh and targets, CC0.
+- **Sky:** Kloofendal 48d Partly Cloudy (Pure Sky), [Poly Haven](https://polyhaven.com), CC0.
+- **Libraries:** three.js (MIT), postprocessing (Zlib), n8ao (CC0). Fonts: Barlow and Barlow Condensed (OFL).
 
-Playback speed (0.5×, 1×, 2×, 4×) can be set in Settings → Match and changed live; **Finish** fast-forwards to the end of the period.
-
-See [CONTROLS.md](CONTROLS.md), [DECISIONS.md](DECISIONS.md) and [CREDITS.md](CREDITS.md).
+All clubs, crests, sponsors and players are invented.

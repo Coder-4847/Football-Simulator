@@ -1,263 +1,101 @@
-import { RNG } from '../core/rng';
-import { BOX_L, BOX_W, CENTER_R, GOAL_DEPTH, HALF_GOAL, HALF_L, HALF_W, PEN_SPOT, SIX_L, SIX_W } from '../match/constants';
+import * as THREE from 'three';
 
-/** Run-off (mown grass beyond the touchlines) before the advertising boards. */
-export const RUNOFF_X = 6.5;
-export const RUNOFF_Y = 5.5;
+const NOISE2 = /* glsl */`
+float h2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float n2(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float fbm2(vec2 p){return n2(p)*.5+n2(p*2.03+7.)*.25+n2(p*4.1+3.)*.125+n2(p*8.3)*.0625;}`;
+/** Regulation markings as a distance field, so lines stay crisp from any camera. */
+const LINES = /* glsl */`
+float seg(float a,float lo,float hi){return max(lo-a,a-hi);}
+float ln(float d,float w){float f=fwidth(d)*.75+.004;return 1.-smoothstep(w-f,w+f,abs(d));}
+float cov(vec2 p){
+  const float w=.06;vec2 a=abs(p);float m=0.;
+  float bx=max(a.x-52.44,a.y-33.94);m=max(m,ln(bx,w));
+  m=max(m,ln(p.x,w)*step(a.y,33.94));
+  float r=length(p);m=max(m,ln(r-9.15,w));m=max(m,1.-smoothstep(.11,.13+fwidth(r),r));
+  float inside=step(a.x,52.44);
+  float pb=max(35.94-a.x,a.y-20.1);m=max(m,ln(pb,w)*inside);
+  float gb=max(46.94-a.x,a.y-9.1);m=max(m,ln(gb,w)*inside);
+  float ps=length(vec2(a.x-41.5,p.y));m=max(m,1.-smoothstep(.11,.13+fwidth(ps),ps));
+  m=max(m,ln(ps-9.15,w)*step(a.x,35.94));
+  float c=length(a-vec2(52.44,33.94));m=max(m,ln(c-1.,w)*inside*step(a.y,33.94));
+  return m;}`;
 
-export interface PitchPalette { dark: string; light: string; base: string; line: string }
-
-export const PITCH_PALETTES: PitchPalette[] = [
-  { dark: '#2c8a3a', light: '#37a046', base: '#26772f', line: '#f6f9f3' },
-  { dark: '#2f8a4a', light: '#3ba35b', base: '#27763d', line: '#f5f8f6' },
-  { dark: '#2a8236', light: '#34983f', base: '#226b2c', line: '#f4f7f1' },
-  { dark: '#348b34', light: '#43a43f', base: '#2a7229', line: '#f7f9f1' },
-];
-
-export interface NetImpulse { goal: 1 | -1; x: number; y: number; power: number; t: number }
-
-/** Draws the grass, mowing pattern, wear, markings, goals and corner flags in world metres. */
-export class PitchRenderer {
-  private grain: CanvasPattern | null = null;
-  private wearCanvas: HTMLCanvasElement | null = null;
-  private wearCtx: CanvasRenderingContext2D | null = null;
-  private wearDirty = false;
-  private readonly wearPPM = 4;
-  private wearUploadT = 0;
-  readonly palette: PitchPalette;
-  net: NetImpulse[] = [];
-  private snowNoise: CanvasPattern | null = null;
-  private bg: HTMLCanvasElement | null = null;
-  /** pixels per metre of the baked grass layer */
-  detail = 16;
-
-  constructor(private style: number, private wet: boolean, private snow: boolean, wear: boolean, seed: string, private mowing: number) {
-    this.palette = PITCH_PALETTES[style % PITCH_PALETTES.length]!;
-    if (wear) {
-      const w = Math.ceil((HALF_L + RUNOFF_X) * 2 * this.wearPPM), h = Math.ceil((HALF_W + RUNOFF_Y) * 2 * this.wearPPM);
-      this.wearCanvas = document.createElement('canvas'); this.wearCanvas.width = w; this.wearCanvas.height = h;
-      this.wearCtx = this.wearCanvas.getContext('2d')!;
-      this.seedWear(new RNG(seed + ':wear'));
-    }
-  }
-
-  private makeGrain(ctx: CanvasRenderingContext2D): CanvasPattern | null {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-    const g = c.getContext('2d')!;
-    const rng = new RNG('grain' + this.style);
-    // soft cloudy variation
-    for (let i = 0; i < 90; i++) {
-      const x = rng.float(0, 256), y = rng.float(0, 256), r = rng.float(10, 34); const l = rng.chance(0.5);
-      for (const ox of [0, 256, -256]) for (const oy of [0, 256, -256]) {
-        const cx = x + ox, cy = y + oy; if (cx + r < 0 || cx - r > 256 || cy + r < 0 || cy - r > 256) continue;
-        const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, l ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(cx - r, cy - r, r * 2, r * 2);
-      }
-    }
-    // blades
-    g.lineCap = 'round';
-    for (let i = 0; i < 1800; i++) {
-      const x = rng.float(0, 256), y = rng.float(0, 256), a = rng.float(-0.35, 0.35) - Math.PI / 2, l = rng.float(2, 5);
-      g.strokeStyle = rng.chance(0.5) ? 'rgba(255,255,255,0.08)' : 'rgba(0,20,0,0.12)'; g.lineWidth = rng.float(0.5, 1.1);
-      for (const ox of [0, 256, -256]) for (const oy of [0, 256, -256]) { if ((ox !== 0 && x + ox > 270) || (oy !== 0 && y + oy > 270) || (ox < 0 && x < 10) ) continue; g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + Math.cos(a) * l, y + oy + Math.sin(a) * l); g.stroke(); }
-    }
-    const pat = ctx.createPattern(c, 'repeat');
-    pat?.setTransform(new DOMMatrix().scale(1 / 42));
-    return pat;
-  }
-
-  private seedWear(rng: RNG): void {
-    const g = this.wearCtx!; const ppm = this.wearPPM;
-    g.clearRect(0, 0, this.wearCanvas!.width, this.wearCanvas!.height);
-    // goalmouths and penalty spots, centre circle start
-    const spots: Array<[number, number, number, number]> = [];
-    for (const s of [-1, 1]) { spots.push([s * (HALF_L - 2.5), 0, 6.5, 0.5], [s * (HALF_L - PEN_SPOT), 0, 1.4, 0.55], [s * (HALF_L - 9), 0, 7, 0.18]); }
-    spots.push([0, 0, 1.2, 0.35]);
-    for (const [x, y, r, a] of spots) this.stamp(g, x, y, r * ppm, a, ppm);
-    for (let i = 0; i < 30; i++) this.stamp(g, rng.float(-HALF_L, HALF_L), rng.float(-HALF_W, HALF_W), rng.float(0.6, 1.6) * ppm, rng.float(0.03, 0.1), ppm);
-    this.wearDirty = true;
-  }
-
-  private stamp(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, ppm: number): void {
-    const px = (x + HALF_L + RUNOFF_X) * ppm, py = (y + HALF_W + RUNOFF_Y) * ppm;
-    const gr = g.createRadialGradient(px, py, 0, px, py, r);
-    gr.addColorStop(0, `rgba(122,104,58,${a})`); gr.addColorStop(1, 'rgba(122,104,58,0)');
-    g.fillStyle = gr; g.fillRect(px - r, py - r, r * 2, r * 2);
-  }
-
-  /** Light foot-wear along a runner's track. */
-  wear(x: number, y: number, strength: number): void {
-    if (!this.wearCtx) return;
-    this.stamp(this.wearCtx, x, y, 0.75 * this.wearPPM, 0.035 * strength, this.wearPPM);
-    this.wearDirty = true;
-  }
-
-  /** Dark scuff where a slide tackle dug in. */
-  skid(x: number, y: number, dx: number, dy: number, len: number): void {
-    const g = this.wearCtx; if (!g) return;
-    const n = Math.max(2, Math.round(len / 0.5));
-    for (let i = 0; i < n; i++) { const t = i / n; this.stamp(g, x + dx * len * t, y + dy * len * t, 0.55 * this.wearPPM, 0.18, this.wearPPM); }
-    this.wearDirty = true;
-  }
-
-  addNetImpulse(goal: 1 | -1, x: number, y: number, power: number): void {
-    this.net.push({ goal, x, y, power: Math.min(1.5, power / 18), t: 0 });
-    if (this.net.length > 6) this.net.shift();
-  }
-
-  update(dt: number): void {
-    for (const n of this.net) n.t += dt;
-    this.net = this.net.filter((n) => n.t < 1.6);
-    this.wearUploadT += dt;
-  }
-
-  /** Pre-renders mowing stripes, grain and soft lighting once; per-frame cost is a single clipped blit. */
-  private bake(ctxForPattern: CanvasRenderingContext2D): void {
-    void ctxForPattern;
-    const pal = this.palette;
-    const X0 = -HALF_L - RUNOFF_X, X1 = HALF_L + RUNOFF_X, Y0 = -HALF_W - RUNOFF_Y, Y1 = HALF_W + RUNOFF_Y;
-    const d = this.detail;
-    const c = document.createElement('canvas'); c.width = Math.ceil((X1 - X0) * d); c.height = Math.ceil((Y1 - Y0) * d);
-    const g = c.getContext('2d')!;
-    g.setTransform(d, 0, 0, d, -X0 * d, -Y0 * d);
-    g.fillStyle = pal.base; g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
-    g.fillStyle = pal.light;
-    const bw = 7.5;
-    switch (this.mowing % 4) {
-      case 0: for (let x = X0, i = 0; x < X1; x += bw, i++) if (i % 2 === 0) g.fillRect(x, Y0, bw, Y1 - Y0); break;
-      case 1: for (let y = Y0, i = 0; y < Y1; y += 6.8, i++) if (i % 2 === 0) g.fillRect(X0, y, X1 - X0, 6.8); break;
-      case 2: for (let x = X0, i = 0; x < X1; x += bw, i++) for (let y = Y0, j = 0; y < Y1; y += 6.8, j++) if ((i + j) % 2 === 0) g.fillRect(x, y, bw, 6.8); break;
-      default: {
-        g.save(); g.beginPath(); g.rect(X0, Y0, X1 - X0, Y1 - Y0); g.clip(); g.rotate(Math.PI / 4);
-        for (let k = -120, i = 0; k < 120; k += 7, i++) if (i % 2 === 0) g.fillRect(k, -120, 7, 240);
-        g.restore();
-      }
-    }
-    const grain = this.makeGrain(g);
-    if (grain) { g.globalAlpha = 0.9; g.fillStyle = grain; g.fillRect(X0, Y0, X1 - X0, Y1 - Y0); g.globalAlpha = 1; }
-    const lg = g.createLinearGradient(X0, Y0, X1, Y1);
-    lg.addColorStop(0, 'rgba(255,255,230,0.07)'); lg.addColorStop(0.5, 'rgba(255,255,255,0)'); lg.addColorStop(1, 'rgba(0,0,30,0.1)');
-    g.fillStyle = lg; g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
-    this.bg = c;
-  }
-
-  /** `ctx` must already carry the world transform (1 unit = 1 m). `scale` = pixels per metre (for hairline widths). */
-  draw(ctx: CanvasRenderingContext2D, scale: number, viewport: { x0: number; y0: number; x1: number; y1: number }, time: number): void {
-    const pal = this.palette;
-    const X0 = -HALF_L - RUNOFF_X, X1 = HALF_L + RUNOFF_X, Y0 = -HALF_W - RUNOFF_Y, Y1 = HALF_W + RUNOFF_Y;
-    const RX0 = Math.max(X0, viewport.x0), RY0 = Math.max(Y0, viewport.y0), RX1 = Math.min(X1, viewport.x1), RY1 = Math.min(Y1, viewport.y1);
-    if (RX1 <= RX0 || RY1 <= RY0) return;
-    if (!this.bg) this.bake(ctx);
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
-    const blit = (img: HTMLCanvasElement): void => {
-      const kx = img.width / (X1 - X0), ky = img.height / (Y1 - Y0);
-      ctx.drawImage(img, (RX0 - X0) * kx, (RY0 - Y0) * ky, (RX1 - RX0) * kx, (RY1 - RY0) * ky, RX0, RY0, RX1 - RX0, RY1 - RY0);
+export class Pitch {
+  readonly group = new THREE.Group(); private blades: THREE.InstancedMesh | null = null; private bladeMat!: THREE.ShaderMaterial;
+  private uniforms = { uTime: { value: 0 } };
+  constructor() {
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
+    mat.onBeforeCompile = (s): void => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW;${NOISE2}${LINES}float gGrass;`)
+        .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+          vec2 p=vW.xz;float dist=length(vW-cameraPosition),px=max(fwidth(p.x),fwidth(p.y));
+          // mown bands: grass bent toward or away from the viewer reflects differently
+          float bx=p.x/5.25,edge=.035;float band=smoothstep(-edge,edge,sin(bx*3.14159));
+          float bz=smoothstep(-edge,edge,sin(p.y/6.8*3.14159));
+          vec3 V=normalize(cameraPosition-vW);float lean=(band*2.-1.)*V.z*.55+(bz*2.-1.)*V.x*.35+(band*2.-1.)*.45+(bz*2.-1.)*.14;
+          float big=fbm2(p*.09),mid=fbm2(p*.9+11.),fine=n2(p*vec2(26.,38.))*.6+n2(p*vec2(90.,130.))*.4;
+          float fd=1.-smoothstep(.012,.06,px);
+          vec3 a=vec3(.052,.132,.022),b=vec3(.082,.180,.030);
+          vec3 g=mix(a,b,clamp(.5+.36*lean+(big-.45)*.5+(mid-.45)*.35,0.,1.));
+          g*=mix(1.,.62+.76*fine,.75*fd);g=mix(g,vec3(.17,.18,.055),smoothstep(.6,.95,mid)*.22);
+          // goalmouths and centre get worn
+          vec2 q=abs(p);float wear=smoothstep(7.,0.,length((q-vec2(49.5,0.))*vec2(1.3,1.)))*.55+smoothstep(4.,0.,length(p))*.2;wear*=smoothstep(.35,.7,fbm2(p*1.7+5.));
+          g=mix(g,vec3(.17,.135,.07),wear*.6);
+          float outf=max(q.x-52.5,q.y-34.);float turf=smoothstep(4.4,4.45,max(q.x-52.5,q.y-34.));g=mix(g,vec3(.035,.09,.03)*(0.9+.2*fine),turf);
+          float l=cov(p);float chalk=.80+.2*fine*fd;l*=mix(1.,smoothstep(.12,.5,fine+.35),fd*.55);
+          g=mix(g,vec3(.80,.82,.78)*chalk,l*.94);gGrass=1.-l;
+          diffuseColor.rgb=g;`)
+        .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
+          {float k=(1.-smoothstep(.01,.05,max(fwidth(vW.x),fwidth(vW.z))))*.5;vec2 e=vec2(n2(vW.xz*vec2(60.,85.))-.5,n2(vW.zx*vec2(60.,85.)+9.)-.5);normal=normalize(normal+mat3(viewMatrix)*vec3(e.x,0.,e.y)*k);}`);
     };
-    blit(this.bg!);
-    if (this.wearCanvas) blit(this.wearCanvas);
-    if (this.wet) {
-      // wet sheen: faint glints that drift slowly
-      ctx.save(); ctx.beginPath(); ctx.rect(X0, Y0, X1 - X0, Y1 - Y0); ctx.clip();
-      ctx.globalAlpha = 0.07; ctx.fillStyle = '#cfe8ff';
-      for (let i = 0; i < 18; i++) { const bx = X0 + ((i * 37.3 + time * 0.8) % (X1 - X0)), by = Y0 + ((i * 17.9) % (Y1 - Y0)); ctx.fillRect(bx, by, 5, 0.25); }
-      ctx.restore(); ctx.globalAlpha = 1;
-    }
+    const g = new THREE.PlaneGeometry(170, 130); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; this.group.add(m);
+    this.goals(); this.flags();
+  }
 
-    // markings
-    const lw = Math.max(0.13, 1.5 / scale);
-    ctx.strokeStyle = pal.line; ctx.lineWidth = lw; ctx.globalAlpha = this.snow ? 0.55 : 0.93; ctx.lineJoin = 'miter';
-    const hL = HALF_L, hW = HALF_W;
-    ctx.strokeRect(-hL, -hW, hL * 2, hW * 2);
-    ctx.beginPath(); ctx.moveTo(0, -hW); ctx.lineTo(0, hW); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, CENTER_R, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = pal.line; ctx.beginPath(); ctx.arc(0, 0, 0.26, 0, Math.PI * 2); ctx.fill();
+  private goals(): void {
+    const white = new THREE.MeshStandardMaterial({ color: '#f4f5f6', roughness: 0.35, metalness: 0.1 }), grey = new THREE.MeshStandardMaterial({ color: '#9aa0a8', roughness: 0.5, metalness: 0.4 });
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); for (const [a, b, d, e] of [[16, 0, 48, 0], [16, 64, 48, 64], [0, 32, 16, 0], [0, 32, 16, 64], [64, 32, 48, 0], [64, 32, 48, 64]] as const) { x.moveTo(a, b); x.lineTo(d, e); } x.stroke();
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+    const net = new THREE.MeshStandardMaterial({ map: t, alphaMap: null, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.9, color: '#ffffff', opacity: 0.85 });
+    const W = 7.32, H = 2.44, D = 2.1, R = 0.06;
     for (const s of [-1, 1]) {
-      const gx = s * hL;
-      ctx.strokeRect(s > 0 ? gx - BOX_L : gx, -BOX_W / 2, BOX_L, BOX_W);
-      ctx.strokeRect(s > 0 ? gx - SIX_L : gx, -SIX_W / 2, SIX_L, SIX_W);
-      const sx = gx - s * PEN_SPOT;
-      ctx.beginPath(); ctx.arc(sx, 0, 0.24, 0, Math.PI * 2); ctx.fill();
-      // penalty arc outside the box
-      const dx = BOX_L - PEN_SPOT; const a = Math.acos(dx / CENTER_R);
-      ctx.beginPath(); ctx.arc(sx, 0, CENTER_R, s > 0 ? Math.PI - a : -a, s > 0 ? Math.PI + a : a); ctx.stroke();
-    }
-    // corner arcs
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      const a0 = sx < 0 ? (sy < 0 ? 0 : Math.PI * 1.5) : (sy < 0 ? Math.PI * 0.5 : Math.PI);
-      ctx.beginPath(); ctx.arc(sx * hL, sy * hW, 1, a0, a0 + Math.PI / 2); ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    if (this.snow) this.drawSnow(ctx, X0, Y0, X1, Y1, scale, viewport);
-  }
-
-  private drawSnow(ctx: CanvasRenderingContext2D, X0: number, Y0: number, X1: number, Y1: number, scale: number, viewport: { x0: number; y0: number; x1: number; y1: number }): void {
-    if (!this.snowNoise) {
-      const c = document.createElement('canvas'); c.width = 128; c.height = 128; const g = c.getContext('2d')!;
-      const rng = new RNG('snow');
-      g.fillStyle = 'rgba(240,246,255,0.5)'; g.fillRect(0, 0, 128, 128);
-      for (let i = 0; i < 700; i++) { g.fillStyle = rng.chance(0.5) ? 'rgba(255,255,255,0.35)' : 'rgba(180,200,225,0.25)'; g.fillRect(rng.float(0, 128), rng.float(0, 128), rng.float(1, 3), rng.float(1, 3)); }
-      this.snowNoise = ctx.createPattern(c, 'repeat'); this.snowNoise?.setTransform(new DOMMatrix().scale(1 / 30));
-    }
-    if (this.snowNoise && scale > 3) { ctx.fillStyle = this.snowNoise; ctx.fillRect(Math.max(X0, viewport.x0), Math.max(Y0, viewport.y0), Math.min(X1, viewport.x1) - Math.max(X0, viewport.x0), Math.min(Y1, viewport.y1) - Math.max(Y0, viewport.y0)); }
-  }
-
-  /** Flushes accumulated wear (cheap: the canvas is drawn directly, so nothing to upload). */
-  flush(): void { this.wearDirty = false; }
-
-  /** Goals: frame, net mesh with impulse ripples. Drawn above the pitch, below players. */
-  drawGoals(ctx: CanvasRenderingContext2D, scale: number, ball: { x: number; y: number; z: number }, night: boolean): void {
-    const lw = Math.max(0.05, 1.2 / scale);
-    for (const s of [-1, 1] as const) {
-      const gx = s * HALF_L, back = gx + s * GOAL_DEPTH;
-      // net depth shading
-      const gr = ctx.createLinearGradient(gx, 0, back, 0);
-      gr.addColorStop(0, 'rgba(0,0,0,0.05)'); gr.addColorStop(1, 'rgba(0,0,0,0.38)');
-      ctx.fillStyle = gr; ctx.fillRect(Math.min(gx, back), -HALF_GOAL, GOAL_DEPTH, HALF_GOAL * 2);
-      // mesh
-      ctx.strokeStyle = night ? 'rgba(235,242,255,0.5)' : 'rgba(255,255,255,0.62)'; ctx.lineWidth = lw * 0.55;
-      const step = 0.4;
-      const disp = (px: number, py: number): [number, number] => {
-        let ox = 0, oy = 0;
-        for (const n of this.net) {
-          if (n.goal !== s) continue;
-          const d = Math.hypot(px - n.x, py - n.y);
-          const w = Math.exp(-d * d / 2.2) * n.power * Math.exp(-n.t * 2.6) * Math.cos(n.t * 16);
-          ox += s * w * 0.9; oy += (py - n.y) * 0.0 + (n.y > 0 ? -1 : 1) * 0 + 0 * w;
-        }
-        // ball pushing the net while inside it
-        if (Math.abs(ball.x) > HALF_L && Math.sign(ball.x) === s) {
-          const d = Math.hypot(px - ball.x, py - ball.y);
-          const w = Math.exp(-d * d / 1.6) * 0.5;
-          ox += s * w * 0.3 * 0; oy += (ball.y - py) * w * 0.35;
-        }
-        return [px + ox, py + oy];
-      };
-      ctx.beginPath();
-      for (let y = -HALF_GOAL; y <= HALF_GOAL + 0.001; y += step) {
-        for (let i = 0; i <= 5; i++) { const px = gx + s * GOAL_DEPTH * (i / 5); const [dx, dy] = disp(px, y); if (i === 0) ctx.moveTo(dx, dy); else ctx.lineTo(dx, dy); }
-      }
-      for (let i = 1; i <= 5; i++) {
-        const px = gx + s * GOAL_DEPTH * (i / 5);
-        for (let k = 0; k <= 10; k++) { const py = -HALF_GOAL + HALF_GOAL * 2 * (k / 10); const [dx, dy] = disp(px, py); if (k === 0) ctx.moveTo(dx, dy); else ctx.lineTo(dx, dy); }
-      }
-      ctx.stroke();
-      // frame (posts + crossbar + back stanchions)
-      ctx.strokeStyle = '#f2f4f7'; ctx.lineWidth = lw * 1.7; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(back, -HALF_GOAL); ctx.lineTo(gx, -HALF_GOAL); ctx.lineTo(gx, HALF_GOAL); ctx.lineTo(back, HALF_GOAL); ctx.stroke();
-      ctx.lineWidth = lw * 1.1; ctx.strokeStyle = 'rgba(240,244,250,0.7)'; ctx.beginPath(); ctx.moveTo(back, -HALF_GOAL); ctx.lineTo(back, HALF_GOAL); ctx.stroke();
-      // posts
-      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(10,14,20,0.55)'; ctx.lineWidth = lw * 0.6;
-      for (const py of [-HALF_GOAL, HALF_GOAL]) { ctx.beginPath(); ctx.arc(gx, py, 0.13, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+      const G = new THREE.Group(); const cyl = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material): void => { const l = a.distanceTo(b), k = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 14), m); k.position.copy(a).add(b).multiplyScalar(0.5); k.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); k.castShadow = true; k.receiveShadow = true; G.add(k); };
+      const V = (a: number, b: number, d: number): THREE.Vector3 => new THREE.Vector3(a, b, d);
+      for (const z of [-1, 1]) { cyl(V(0, 0, z * (W / 2 + R)), V(0, H + R, z * (W / 2 + R)), R, white); cyl(V(D, 0, z * (W / 2 + 0.3)), V(D, H + 0.25, z * (W / 2 + 0.3)), 0.035, grey); }
+      cyl(V(0, H + R, -(W / 2 + 2 * R)), V(0, H + R, W / 2 + 2 * R), R, white);
+      // slightly sagging net surfaces
+      const surf = (f: (u: number, v: number) => THREE.Vector3, us: number, vs: number): void => { const n = 14, pos: number[] = [], uv: number[] = [], idx: number[] = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const p = f(i / n, j / n); pos.push(p.x, p.y, p.z); uv.push((i / n) * us, (j / n) * vs); } for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j; idx.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); const k = new THREE.Mesh(g, net); k.renderOrder = 2; G.add(k); };
+      const sag = (u: number, v: number): number => Math.sin(Math.PI * u) * Math.sin(Math.PI * v), k = 7.5;
+      surf((u, v) => V(D * v, H - 0.02 - 0.14 * sag(u, v), (u - 0.5) * (W + 0.02)), W * k, D * k);
+      surf((u, v) => V(D - 0.12 * sag(u, v), H * (1 - v), (u - 0.5) * W), W * k, H * k);
+      for (const z of [-1, 1]) surf((u, v) => V(D * u, H * (1 - v), z * (W / 2 - 0.08 * sag(u, v))), D * k, H * k);
+      G.position.x = s * 52.5; if (s < 0) G.rotation.y = Math.PI; this.group.add(G);
     }
   }
+  private flags(): void {
+    const pole = new THREE.MeshStandardMaterial({ color: '#f5f5f0', roughness: 0.5 }), fl = new THREE.MeshStandardMaterial({ color: '#ff5a1f', roughness: 0.8, side: THREE.DoubleSide });
+    for (const x of [-1, 1]) for (const z of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.55, 8), pole); p.position.set(x * 52.5, 0.775, z * 34); p.castShadow = true; const g = new THREE.PlaneGeometry(0.42, 0.3, 8, 4), a = g.attributes.position!; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin(a.getX(i) * 14) * 0.035); g.computeVertexNormals(); const f = new THREE.Mesh(g, fl); f.position.set(x * 52.5 + 0.22, 1.38, z * 34); f.castShadow = true; this.group.add(p, f); }
+  }
 
-  drawFlags(ctx: CanvasRenderingContext2D, time: number, scale: number): void {
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      const x = sx * HALF_L, y = sy * HALF_W;
-      const wave = Math.sin(time * 3 + sx * 2 + sy) * 0.18;
-      ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(x + 0.12, y + 0.15, 0.2, 0.12, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#f5c518'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - sx * (0.85 + wave), y + sy * (0.1 + wave * 0.5)); ctx.lineTo(x - sx * (0.7 - wave), y - sy * 0.42 + wave * 0.2); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(x, y, 0.1, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = Math.max(0.02, 0.8 / scale); ctx.stroke();
-    }
+  /** Real blade geometry in a patch that follows the camera target; used for close-up cameras. */
+  setBlades(count: number): void {
+    if (this.blades) { this.group.remove(this.blades); this.blades.geometry.dispose(); this.bladeMat.dispose(); this.blades = null; } if (!count) return;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.7, 0.5, 0, 0.7, 0.5, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+    this.bladeMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...this.uniforms, uC: { value: new THREE.Vector2() }, uR: { value: 5.5 }, uFoot: { value: [new THREE.Vector2(), new THREE.Vector2()] }, uSun: { value: new THREE.Vector3() }, uL: { value: 1 } },
+      vertexShader: /* glsl */`${NOISE2}${LINES.replace(/fwidth\([a-z]+\)/g, '.01')}uniform vec2 uC;uniform float uR,uTime;uniform vec2 uFoot[2];varying vec3 vC;varying float vH;
+        void main(){vec2 s=instanceMatrix[3].xz;vec2 w=mod(s*uR*2.-uC+uR,uR*2.)-uR+uC;float d=length(w-uC)/uR;float k=h2(floor(w*200.)),k2=h2(floor(w*200.)+9.);float a=k*6.283;
+        float band=step(0.,sin(w.x/5.25*3.14159))*2.-1.,bz=step(0.,sin(w.y/6.8*3.14159))*2.-1.;
+        float H=(.020+.016*k2)*smoothstep(1.,.75,d);float press=1.;for(int i=0;i<2;i++)press=min(press,smoothstep(.02,.12,length(w-uFoot[i])));H*=mix(.25,1.,press);
+        float t=position.y;vec2 ln=vec2(bz*.3,band*.55)+vec2(cos(a),sin(a))*.55+vec2(sin(uTime*1.7+w.x*2.),cos(uTime*1.3+w.y*2.))*.06;
+        vec3 p=vec3(w.x,0.,w.y)+vec3(cos(a),0.,sin(a))*position.x*.0021*(1.-t*.5)+vec3(ln.x*t*t,t,ln.y*t*t)*H;
+        float c=cov(w);float big=fbm2(w*.09),mid=fbm2(w*.9+11.);vec3 V=normalize(cameraPosition-p);float lean=band*V.z*.55+bz*V.x*.35+band*.45+bz*.14;vec3 g=mix(vec3(.052,.132,.022),vec3(.082,.180,.030),clamp(.5+.36*lean+(big-.45)*.5+(mid-.45)*.35,0.,1.));g*=.75+.6*k;g=mix(g,vec3(.2,.2,.07),step(.93,k2)*.6);
+        vC=mix(g*mix(.55,1.5,t),vec3(.8,.82,.78),c*.9);vH=t;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      fragmentShader: /* glsl */`uniform float uL;varying vec3 vC;varying float vH;void main(){gl_FragColor=vec4(vC*uL,1.);}` });
+    const m = new THREE.InstancedMesh(g, this.bladeMat, count), M = new THREE.Matrix4(); for (let i = 0; i < count; i++) { M.setPosition(Math.random(), 0, Math.random()); m.setMatrixAt(i, M); } m.frustumCulled = false; this.blades = m; this.group.add(m);
+  }
+  update(dt: number, x: number, z: number, feet: Float32Array, light: number, close: boolean): void {
+    this.uniforms.uTime.value += dt; if (!this.blades) return; this.blades.visible = close; const u = this.bladeMat.uniforms; u.uC!.value.set(x, z); u.uFoot!.value[0].set(feet[0]!, feet[1]!); u.uFoot!.value[1].set(feet[2]!, feet[3]!); u.uL!.value = light;
   }
 }
