@@ -26,7 +26,7 @@
 | Simulation | Fixed 120 Hz, separate from rendering, so matches can be tested without graphics. |
 | Camera | FC's default view: high on the touchline, zoomed in, following play. Tele, Co-op and End-to-End views are options. |
 | Player bodies | MakeHuman base mesh and body shapes (CC0), fitted with our own kits, boots and hair. |
-| Movement | CMU motion capture (free to use, including commercially), plus the CC0 Quaternius animation packs if that site is allowed. |
+| Movement | CMU motion capture (free to use, including commercially), plus about 15 useful clips from the CC0 Quaternius packs. |
 | Clubs | 20 invented clubs that echo real ones through city, colours and kit style. Crests are original, never near-copies. Player names are invented. |
 
 ### Lighting
@@ -56,7 +56,7 @@ FC has thousands of captured moves. We aim for **250+ clips, counting mirrored l
 | Goalkeeper | 25 | Mostly hand-made |
 | Celebrations, reactions, throw-ins | 20 | Mixed |
 
-**Biggest risk:** free football capture is thin. The CMU library has real football kicks, but I found no captured skill moves, slide tackles or keeper dives. Those are hand-made and will look less natural than the running. Full sprints also need speeding up from slower runs.
+**Biggest risk:** free football capture is thin. The CMU library has real football kicks, but I found no captured skill moves, slide tackles or keeper dives. Those are hand-made and will look less natural than the running. The Quaternius packs add one sprint loop, a slide, jumps, hits and a get-up, but sprint starts, turns and stops still have to be built from slower runs.
 
 ---
 
@@ -166,5 +166,5 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 |---|---|---|
 | [CMU motion capture](https://mocap.cs.cmu.edu/) ([BVH copy](https://github.com/una-dinosauria/cmu-mocap)) | No restrictions on use | Downloaded and checked: boot speed in the kicks peaks around 10–12 m/s |
 | [MakeHuman](https://github.com/makehumancommunity/makehuman) assets | CC0 | Base mesh downloaded and checked |
-| [Quaternius animations](https://quaternius.com/packs/universalanimationlibrary.html) | CC0 | Not downloaded; the site needs network access |
-| Poly Haven, ambientCG (textures, skies) | CC0 | Optional; the sites need network access |
+| [Quaternius animations](https://quaternius.com/packs/universalanimationlibrary.html) | CC0 | Both free packs downloaded and checked: 89 clips, about 15 useful for football |
+| [Poly Haven](https://polyhaven.com) (textures, skies) | CC0 | Download checked |
