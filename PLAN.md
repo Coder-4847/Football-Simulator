@@ -76,7 +76,7 @@ FC has thousands of captured moves. We aim for **250+ clips, counting mirrored l
 
 **Must pass:** planted feet slide less than 3 cm; input reaches movement within 100 ms; 0 to top speed takes a realistic 3–4 s; no visible pops in recorded turn tests.
 
-## Stage 2: Ball, passing and shooting
+## Stage 2: Ball, passing and shooting (done)
 
 - Ball physics: roll, bounce, spin, swerve, post and net.
 - Touch-by-touch dribbling: close control, sprint knock-ons, shielding.
@@ -96,6 +96,8 @@ FC has thousands of captured moves. We aim for **250+ clips, counting mirrored l
 The receiver moves to meet the pass. The ball never curves to find them. Assisted and Manual are also in settings.
 
 **You can play:** a training pitch with teammates, a defender and a basic keeper.
+
+**Measured:** assist stayed within its cap in all 10,000 test passes, and passes with nobody in range went exactly where aimed. In 110 test kicks the ball left within one frame of boot contact, with the boot at most 1.8 cm short of it. Dribble touches connect in at least 90% of cases; the worst missed by 8 cm. Against the keeper from about 17 m, 0 of 60 central shots scored, 100 of 120 good corner shots did, and 59 of 60 full-power shots missed. 81 kick, header and save clips were added. Frame rate on a real graphics card and a physical controller are still untested.
 
 **Must pass:** assist never exceeds its cap across 10,000 test passes; a pass aimed at empty space goes there; the ball leaves within one frame of boot contact.
 

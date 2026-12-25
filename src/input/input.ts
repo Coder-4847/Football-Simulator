@@ -11,6 +11,8 @@ export function shapeStick(x: number, y: number, dead: number): Stick {
 const NAVKEYS: Record<string, Nav> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Enter: 'ok', Space: 'ok', Escape: 'back', Backspace: 'back' };
 export class Input {
   device: Device = 'keyboard'; deadzone = 0.14; vibration = true;
+  /** football buttons, already mapped from pad or keys */ pass = false; through = false; lob = false; shoot = false; finesse = false; mod = false; knock = false;
+  onSwitch: () => void = () => {}; private blocked = new Set<string>(); private wasMenu = true;
   move: Stick = { x: 0, y: 0 }; look: Stick = { x: 0, y: 0 }; sprint = false; jockey = false;
   onNav: (n: Nav) => void = () => {}; onDevice: (d: Device) => void = () => {}; onPad: (name: string | null) => void = () => {}; onAny: () => void = () => {};
   /** true while menus own the input */ menu = true;
@@ -31,11 +33,11 @@ export class Input {
   private current(): Gamepad | null { const l = navigator.getGamepads?.() ?? []; if (this.pad >= 0 && l[this.pad]) return l[this.pad]!; for (const g of l) if (g?.connected && g.mapping === 'standard') { this.pad = g.index; return g; } for (const g of l) if (g?.connected) { this.pad = g.index; return g; } return null; }
   poll(dt: number): void {
     const k = this.keys, a = (...c: string[]): number => (c.some((x) => k.has(x)) ? 1 : 0); let x = a('KeyD', 'ArrowRight') - a('KeyA', 'ArrowLeft'), y = a('KeyW', 'ArrowUp') - a('KeyS', 'ArrowDown'); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } const slow = a('AltLeft', 'KeyX') ? 0.5 : 1; x *= slow; y *= slow;
-    let sp = !!a('ShiftLeft', 'ShiftRight'), jk = !!a('KeyC', 'KeyQ'); let lx = 0, ly = 0; const g = this.current();
+    let sp = !!a('ShiftLeft', 'ShiftRight'), jk = !!a('KeyC'); const B: Record<string, boolean> = { pass: !!a('KeyJ'), through: !!a('KeyI'), lob: !!a('KeyL'), shoot: !!a('KeyK'), finesse: !!a('KeyE'), mod: !!a('KeyQ'), knock: !!a('KeyF') }; let lx = 0, ly = 0; const g = this.current();
     if (g) {
       const s = shapeStick(g.axes[0] ?? 0, -(g.axes[1] ?? 0), this.deadzone), r = shapeStick(g.axes[2] ?? 0, -(g.axes[3] ?? 0), this.deadzone), b = g.buttons.map((q) => q.pressed || q.value > 0.35);
       if (s.x || s.y || r.x || r.y || b.some((v, i) => v && !this.prev[i])) this.setDevice(kind(g.id));
-      if (this.device !== 'keyboard') { if (s.x || s.y || !l) { x = s.x; y = s.y; } lx = r.x; ly = r.y; sp = sp || !!b[7]; jk = jk || !!b[6]; }
+      if (this.device !== 'keyboard') { if (s.x || s.y || !l) { x = s.x; y = s.y; } lx = r.x; ly = r.y; sp = sp || !!b[7]; jk = jk || !!b[6]; B.pass ||= !!b[0]; B.shoot ||= !!b[1]; B.lob ||= !!b[2]; B.through ||= !!b[3]; B.mod ||= !!b[4]; B.finesse ||= !!b[5]; }
       const edge = (i: number): boolean => !!b[i] && !this.prev[i]; if (b.some((v, i) => v && !this.prev[i])) this.onAny();
       if (this.menu) {
         if (edge(0)) this.onNav('ok'); if (edge(1)) this.onNav('back'); if (edge(9)) this.onNav('back');
@@ -44,12 +46,15 @@ export class Input {
       } else { if (edge(9)) this.onNav('pause'); if (edge(8)) this.onNav('camera'); if (edge(12)) this.onNav('restart'); }
       this.prev = b;
     }
+    // a button still held from the menu does nothing until it is let go
+    if (this.menu || this.wasMenu) for (const k2 in B) if (B[k2]) this.blocked.add(k2); this.wasMenu = this.menu; for (const k2 of [...this.blocked]) if (!B[k2]) this.blocked.delete(k2); else B[k2] = false;
+    if (B.mod && !this.mod) this.onSwitch(); Object.assign(this, B);
     this.move = { x, y }; this.look = { x: lx, y: ly }; this.sprint = sp; this.jockey = jk;
   }
 }
 export const kind = (id: string): Device => (/xbox|xinput|045e/i.test(id) ? 'xbox' : /054c|sony|playstation|dualsense|dualshock|wireless controller/i.test(id) ? 'playstation' : 'xbox');
 export const GLYPH: Record<Device, Record<string, string>> = {
-  keyboard: { move: 'W A S D', sprint: 'Shift', jockey: 'C', walk: 'X', pause: 'Esc', camera: 'V', ok: 'Enter', back: 'Esc', restart: 'R', nav: '↑ ↓' },
-  xbox: { move: 'LS', sprint: 'RT', jockey: 'LT', walk: 'LS half', pause: 'Menu', camera: 'View', ok: 'A', back: 'B', restart: 'D-pad ↑', nav: 'LS' },
-  playstation: { move: 'L stick', sprint: 'R2', jockey: 'L2', walk: 'L stick half', pause: 'Options', camera: 'Create', ok: '✕', back: '○', restart: 'D-pad ↑', nav: 'L stick' },
+  keyboard: { move: 'W A S D', sprint: 'Shift', jockey: 'C', walk: 'X', pass: 'J', shoot: 'K', lob: 'L', through: 'I', finesse: 'E', mod: 'Q', knock: 'F', pause: 'Esc', camera: 'V', ok: 'Enter', back: 'Esc', restart: 'R', nav: '↑ ↓' },
+  xbox: { move: 'LS', sprint: 'RT', jockey: 'LT', walk: 'LS half', pass: 'A', shoot: 'B', lob: 'X', through: 'Y', finesse: 'RB', mod: 'LB', knock: 'RS', pause: 'Menu', camera: 'View', ok: 'A', back: 'B', restart: 'D-pad ↑', nav: 'LS' },
+  playstation: { move: 'L stick', sprint: 'R2', jockey: 'L2', walk: 'L stick half', pass: '✕', shoot: '○', lob: '□', through: '△', finesse: 'R1', mod: 'L1', knock: 'R stick', pause: 'Options', camera: 'Create', ok: '✕', back: '○', restart: 'D-pad ↑', nav: 'L stick' },
 };

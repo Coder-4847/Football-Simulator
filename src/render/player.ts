@@ -48,7 +48,7 @@ export class PlayerModel {
   private uTrim = { value: new THREE.Color() }; private uSock = { value: new THREE.Color() }; private uSleeve = { value: new THREE.Color() }; private uHasSleeve = { value: 0 }; private uSweat = { value: 0 };
   private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1);
 
-  constructor(a: BodyAsset, club: Club, name: string, number: number, look: Look) {
+  constructor(a: BodyAsset, club: Club, name: string, number: number, look: Look, private px = 2048) {
     this.rest = a.sk.rest; const inv: THREE.Matrix4[] = [];
     for (let j = 0; j < NJ; j++) { const b = new THREE.Bone(); b.matrixAutoUpdate = false; b.matrixWorldAutoUpdate = false; this.bones.push(b); const r = this.rest[j]!; inv.push(new THREE.Matrix4().makeTranslation(-r[0]!, -r[1]!, -r[2]!)); }
     this.skel = new THREE.Skeleton(this.bones, inv);
@@ -78,7 +78,7 @@ export class PlayerModel {
   }
 
   setKit(c: Club, name: string, number: number): void {
-    this.kitTex.dispose(); this.kitTex.image = kitCanvas(c, name, number); this.kitTex.colorSpace = THREE.SRGBColorSpace; this.kitTex.anisotropy = 8; this.kitTex.generateMipmaps = true; this.kitTex.needsUpdate = true;
+    this.kitTex.dispose(); this.kitTex.image = kitCanvas(c, name, number, this.px); this.kitTex.colorSpace = THREE.SRGBColorSpace; this.kitTex.anisotropy = 8; this.kitTex.generateMipmaps = true; this.kitTex.needsUpdate = true;
     this.uTrim.value.set(c.trim); this.uSock.value.set(c.socks); this.uSleeve.value.set(c.second); this.uHasSleeve.value = c.pattern === 'sleeves' ? 1 : 0;
   }
 

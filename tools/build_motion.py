@@ -69,11 +69,11 @@ def contacts(P,fps=FPS):
 def ground(root,G):
     P=gfk(root,G);m=np.minimum(np.minimum(P[16][:,1]-REST_TOE,P[20][:,1]-REST_TOE),np.minimum(P[15][:,1]-REST_ANK,P[19][:,1]-REST_ANK))
     root=root.copy();root[:,1]-=np.percentile(m,12);return root
-def ik(root,G,side,ankle,footG):
+def ik(root,G,side,ankle,footG,knee=None):
     """two-bone leg IK, vectorised; keeps the knee plane of the source pose"""
     u=13+4*side;P=gfk(root,G);hip=P[u];L1,L2=np.linalg.norm(OFF[u+1]),np.linalg.norm(OFF[u+2])
     d=ankle-hip;D=np.linalg.norm(d,axis=1);L=L1+L2;da=.965*L;m=.998*L-da;Dc=np.where(D>da,da+m*(1-np.exp(-(D-da)/m)),np.maximum(D,.25));dn=d/D[:,None]
-    kn=P[u+1]-hip;pole=kn-dn*np.sum(kn*dn,1)[:,None];hinge=np.cross(dn,G[u].apply([1,0,0]));pole=pole+hinge*.07;pole-=dn*np.sum(pole*dn,1)[:,None];pole/=np.linalg.norm(pole,axis=1)[:,None]
+    kn=P[u+1]-hip;pole=kn-dn*np.sum(kn*dn,1)[:,None];hinge=np.cross(dn,G[u].apply([1,0,0]));pole=pole+hinge*.07 if knee is None else np.tile(np.asarray(knee,float),(len(root),1));pole-=dn*np.sum(pole*dn,1)[:,None];pole/=np.linalg.norm(pole,axis=1)[:,None]
     ca=np.clip((L1**2+Dc**2-L2**2)/(2*L1*Dc),-1,1);knee=hip+dn*(ca*L1)[:,None]+pole*(np.sqrt(1-ca**2)*L1)[:,None];ank=hip+dn*Dc[:,None]
     def swing(Gb,frm,to):
         f=frm/np.linalg.norm(frm,axis=1)[:,None];t=to/np.linalg.norm(to,axis=1)[:,None];ax=np.cross(f,t);s=np.linalg.norm(ax,axis=1);c=np.sum(f*t,1);an=np.arctan2(s,c);return Ro.from_rotvec(ax/np.maximum(s,1e-9)[:,None]*an[:,None])*Gb
@@ -204,6 +204,7 @@ def ftG(L,u):
     for i in reversed(ch):g=L[i] if g is None else g*L[i]
     return g
 exec(open('tools/motion_list.py').read())
+exec(open('tools/action_list.py').read())
 n=sum(len(d[0]) for d in DATA);R=np.vstack([d[0] for d in DATA]);H=np.vstack([d[1] for d in DATA]);Q=np.vstack([d[2] for d in DATA]);K=np.vstack([d[3] for d in DATA])
 R16=np.round(np.clip(R/[16,16,20],-1,1)*32767).astype('<i2');H16=np.round(np.clip(H/2,-1,1)*32767).astype('<i2');Q16=np.round(Q*32767).astype('<i2')
 h=json.dumps(dict(fps=FPS,frames=n,joints=NJ,rootScale=[16,16,20],hipScale=2,clips=CL),separators=(',',':')).encode();h+=b' '*(-len(h)%4)

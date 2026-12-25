@@ -14,4 +14,13 @@ export class Sound {
   ok(): void { this.tone(660, 0.08, 0.06, 'triangle'); this.tone(990, 0.12, 0.05, 'triangle'); }
   gate(i: number): void { this.tone(620 + i * 45, 0.18, 0.11); this.tone((620 + i * 45) * 1.5, 0.12, 0.05); }
   finish(): void { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, 0.35, 0.1, 'triangle'), i * 90)); }
+  /** boot on ball: a low thump with a leather slap on top, harder with speed */
+  kick(speed: number): void { const k = Math.min(1, speed / 30); this.burst(95 + 60 * k, 0.9, 0.35 + 0.75 * k, 0.12, 'lowpass'); this.burst(900 + 900 * k, 0.8, 0.05 + 0.3 * k, 0.05); this.tone(150 - 40 * k, 0.07 + 0.05 * k, 0.05 + 0.22 * k); }
+  tap(speed: number): void { const k = Math.min(1, speed / 12); this.burst(240, 0.8, 0.1 + 0.2 * k, 0.06, 'lowpass'); this.burst(1200, 0.8, 0.015 + 0.04 * k, 0.03); }
+  bounce(speed: number): void { const k = Math.min(1, speed / 9); if (k > 0.08) this.burst(150, 0.7, 0.32 * k, 0.08, 'lowpass'); }
+  post(speed: number): void { const k = Math.min(1, speed / 20); for (const [f, a] of [[523, 0.2], [1310, 0.12], [2160, 0.07]] as const) this.tone(f, 0.55, a * (0.3 + k)); this.burst(2400, 1, 0.2 * k, 0.04); }
+  net(speed: number): void { const k = Math.min(1, speed / 20); this.burst(2600, 0.5, 0.12 + 0.3 * k, 0.28, 'bandpass'); this.burst(700, 0.5, 0.1 + 0.2 * k, 0.2); }
+  board(speed: number): void { this.burst(130, 1, Math.min(0.6, speed / 22), 0.16, 'lowpass'); }
+  gloves(): void { this.burst(420, 0.8, 0.45, 0.07); this.burst(120, 0.8, 0.4, 0.09, 'lowpass'); }
+  whistle(long = false): void { const c = this.c; if (!c) return; const o = c.createOscillator(), l = c.createOscillator(), lg = c.createGain(), g = c.createGain(), t = c.currentTime, d = long ? 0.7 : 0.28; o.type = 'square'; o.frequency.value = 2350; l.frequency.value = 38; lg.gain.value = 130; l.connect(lg).connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.035, t + 0.02); g.gain.setValueAtTime(0.035, t + d - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(this.out); o.start(t); l.start(t); o.stop(t + d); l.stop(t + d); }
 }

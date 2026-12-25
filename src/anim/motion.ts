@@ -1,7 +1,7 @@
 import { qrot, qmul, clamp } from '../core/math';
 
 export interface Skeleton { parents: number[]; offsets: Float32Array; rest: number[][] }
-export interface Clip { name: string; start: number; n: number; loop: boolean; tag: string }
+export interface Clip { name: string; start: number; n: number; loop: boolean; tag: string; /** actions: frame of contact, frames of follow-through that must play, height and reach they were made for */ contact?: number; exit?: number; y?: number; r?: number }
 export const NJ = 21, FEAT = 27, TRAJ = [12, 24, 42] as const; // frames ahead at 60 fps: 0.2 s, 0.4 s, 0.7 s
 export const J = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4, upL: 13, legL: 14, footL: 15, toeL: 16, upR: 17, legR: 18, footR: 19, toeR: 20 } as const;
 const MIR = [0, 1, 2, 3, 4, 9, 10, 11, 12, 5, 6, 7, 8, 17, 18, 19, 20, 13, 14, 15, 16];
@@ -32,6 +32,7 @@ export class MotionDB {
   readonly root: Float32Array; readonly hip: Float32Array; readonly contact: Uint8Array;
   private q: Int16Array;
   readonly feat: Float32Array; readonly mean = new Float32Array(FEAT); readonly scale = new Float32Array(FEAT);
+  /** whole-body actions by kind; motion matching never picks these on its own */ readonly acts = new Map<string, Clip[]>();
   private ids: Int32Array; private lo: Float32Array; private hi: Float32Array; private static BLK = 24;
   /** blocks scanned by the last search (diagnostics) */ scanned = 0;
 
@@ -48,10 +49,11 @@ export class MotionDB {
     for (let i = 0; i < n * 3; i++) { this.root[i] = (r[i]! / 32767) * h.rootScale[i % 3]; this.hip[i] = (hp[i]! / 32767) * h.hipScale; }
     this.clipOf = new Uint16Array(n);
     this.clips.forEach((c, i) => this.clipOf.fill(i, c.start, c.start + c.n));
+    for (const c of this.clips) if (c.tag.startsWith('act:')) { const k = c.tag.slice(4), l = this.acts.get(k); if (l) l.push(c); else this.acts.set(k, [c]); }
     this.feat = new Float32Array(n * 2 * FEAT);
     this.buildFeatures();
     const ids: number[] = [];
-    for (const c of this.clips) for (let f = 0; f < (c.loop ? c.n : c.n - 16); f += 2) ids.push(c.start + f);
+    for (const c of this.clips) if (!c.tag.startsWith('act:')) for (let f = 0; f < (c.loop ? c.n : c.n - 16); f += 2) ids.push(c.start + f);
     const k = ids.length; for (let i = 0; i < k; i++) ids.push(ids[i]! + n);
     this.ids = Int32Array.from(ids);
     const B = MotionDB.BLK, nb = Math.ceil(ids.length / B);
@@ -105,11 +107,12 @@ export class MotionDB {
       for (const g of [12, 18]) for (let k = 0; k < 3; k++) { const s = k === 0 ? -1 : 1; F[m + g + k] = s * F[o + g + 3 + k]!; F[m + g + 3 + k] = s * F[o + g + k]!; }
       F[m + 24] = -rv[0]!; F[m + 25] = rv[1]!; F[m + 26] = -rv[2]!;
     }
-    // normalise per feature group so weights are comparable
+    // normalise per feature group so weights are comparable; actions do not count towards the statistics
+    const use: number[] = []; for (const c of this.clips) if (!c.tag.startsWith('act:')) for (let f = 0; f < c.n; f++) use.push(c.start + f, c.start + f + n);
     const groups: Array<[number[], number]> = [[[0, 1, 4, 5, 8, 9], 1.5], [[2, 3, 6, 7, 10, 11], 1.25], [[12, 13, 14, 15, 16, 17], 0.8], [[18, 19, 20, 21, 22, 23], 1.0], [[24, 25], 1.3], [[26], 0.35]];
     for (const [g, w] of groups) {
       let sd = 0;
-      for (const d of g) { let m = 0, v = 0; for (let f = 0; f < n * 2; f++) m += F[f * FEAT + d]!; m /= n * 2; for (let f = 0; f < n * 2; f++) v += (F[f * FEAT + d]! - m) ** 2; this.mean[d] = m; sd += Math.sqrt(v / (n * 2)) / g.length; }
+      for (const d of g) { let m = 0, v = 0; for (const f of use) m += F[f * FEAT + d]!; m /= use.length; for (const f of use) v += (F[f * FEAT + d]! - m) ** 2; this.mean[d] = m; sd += Math.sqrt(v / use.length) / g.length; }
       for (const d of g) this.scale[d] = w / (sd * Math.sqrt(g.length));
     }
     for (let f = 0; f < n * 2; f++) for (let d = 0; d < FEAT; d++) F[f * FEAT + d] = (F[f * FEAT + d]! - this.mean[d]!) * this.scale[d]!;

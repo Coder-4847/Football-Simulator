@@ -1,7 +1,7 @@
 import { angDiff, clamp, clamp01, lerp, smooth } from '../core/math';
 
 /** What a controller asks of a player. Humans and (later) AI both go through this. */
-export interface MoveInput { mx: number; mz: number; sprint: boolean; jockey: boolean; /** world angle to face while jockeying */ face: number | null }
+export interface MoveInput { mx: number; mz: number; sprint: boolean; jockey: boolean; /** world angle to face while jockeying */ face: number | null; /** speed limit in m/s, e.g. with the ball at your feet */ cap?: number }
 export const noInput = (): MoveInput => ({ mx: 0, mz: 0, sprint: false, jockey: false, face: null });
 
 export interface Attributes { pace: number; acceleration: number; agility: number; stamina: number }
@@ -16,7 +16,7 @@ export function stepPlayer(p: MoveState, a: Attributes, i: MoveInput, dt: number
   const mag = clamp01(Math.hypot(i.mx, i.mz)), want = Math.atan2(i.mx, i.mz);
   const s = Math.hypot(p.vx, p.vz);
   const tired = lerp(0.86, 1, smooth(0, 0.35, p.energy));
-  const vmax = topSpeed(a) * tired;
+  const vmax = Math.min(topSpeed(a) * tired, i.cap ?? 99);
   const agi = clamp01((a.agility - 50) / 49), acc = clamp01((a.acceleration - 50) / 49);
 
   if (i.jockey) {

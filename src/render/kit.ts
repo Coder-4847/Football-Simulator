@@ -28,8 +28,8 @@ export function drawCrest(g: CanvasRenderingContext2D, c: Club, x: number, y: nu
 }
 export const KIT = { W: 0.8, H: 1.6, PX: 2048 };
 /** Kit atlas in body space: left half is the front, right half the back (x mirrored so text reads correctly). */
-export function kitCanvas(c: Club, name: string, number: number): HTMLCanvasElement {
-  const S = KIT.PX, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d')!;
+export function kitCanvas(c: Club, name: string, number: number, S: number = KIT.PX): HTMLCanvasElement {
+  const cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d')!;
   const X = (x: number): number => (x / KIT.W + 0.5) * (S / 2), Yy = (y: number): number => (1 - y / KIT.H) * S, mx = S / 2 / KIT.W, my = S / KIT.H;
   for (const back of [0, 1]) {
     g.save(); g.translate(back * (S / 2), 0); g.beginPath(); g.rect(0, 0, S / 2, S); g.clip();

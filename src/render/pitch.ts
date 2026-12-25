@@ -54,11 +54,17 @@ export class Pitch {
     this.goals(); this.flags();
   }
 
+  private uNet = { value: new THREE.Vector4(0, -50, 0, 0) }; private uPush = { value: new THREE.Vector3() }; private push = new THREE.Vector3(); private netT = 0;
+  netHit(x: number, y: number, z: number, vx: number, vy: number, vz: number): void { this.uNet.value.set(x, y, z, 0); const k = 0.021; this.push.set(vx * k, vy * k * 0.7, vz * k).clampLength(0, 0.55); this.netT = 0; }
+  private stepNet(dt: number): void { this.netT += dt; const t = this.netT, e = Math.exp(-t * 3.4) * (t < 0.07 ? t / 0.07 : Math.cos((t - 0.07) * 13)); this.uPush.value.copy(this.push).multiplyScalar(e); this.uNet.value.w = t * 16; }
+
   private goals(): void {
     const white = new THREE.MeshStandardMaterial({ color: '#f4f5f6', roughness: 0.35, metalness: 0.1 }), grey = new THREE.MeshStandardMaterial({ color: '#9aa0a8', roughness: 0.5, metalness: 0.4 });
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); for (const [a, b, d, e] of [[16, 0, 48, 0], [16, 64, 48, 64], [0, 32, 16, 0], [0, 32, 16, 64], [64, 32, 48, 0], [64, 32, 48, 64]] as const) { x.moveTo(a, b); x.lineTo(d, e); } x.stroke();
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
     const net = new THREE.MeshStandardMaterial({ map: t, alphaMap: null, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.9, color: '#ffffff', opacity: 0.85 });
+    // the net bulges where the ball is and shivers after a hit
+    net.onBeforeCompile = (s): void => { s.uniforms.uNet = this.uNet; s.uniforms.uPush = this.uPush; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uNet;uniform vec3 uPush;').replace('#include <begin_vertex>', '#include <begin_vertex>\n{vec3 wp=(modelMatrix*vec4(position,1.)).xyz;float d=length(wp-uNet.xyz);vec3 q=uPush*(exp(-d*d*1.1)+.22*exp(-d*d*.12)*sin(d*3.2-uNet.w));transformed+=inverse(mat3(modelMatrix))*q;}'); };
     const W = 7.32, H = 2.44, D = 2.1, R = 0.06;
     for (const s of [-1, 1]) {
       const G = new THREE.Group(); const cyl = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material): void => { const l = a.distanceTo(b), k = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 14), m); k.position.copy(a).add(b).multiplyScalar(0.5); k.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); k.castShadow = true; k.receiveShadow = true; G.add(k); };
@@ -96,6 +102,7 @@ export class Pitch {
     const m = new THREE.InstancedMesh(g, this.bladeMat, count), M = new THREE.Matrix4(); for (let i = 0; i < count; i++) { M.setPosition(Math.random(), 0, Math.random()); m.setMatrixAt(i, M); } m.frustumCulled = false; this.blades = m; this.group.add(m);
   }
   update(dt: number, x: number, z: number, feet: Float32Array, light: number, close: boolean): void {
+    this.stepNet(dt);
     this.uniforms.uTime.value += dt; if (!this.blades) return; this.blades.visible = close; const u = this.bladeMat.uniforms; u.uC!.value.set(x, z); u.uFoot!.value[0].set(feet[0]!, feet[1]!); u.uFoot!.value[1].set(feet[2]!, feet[3]!); u.uL!.value = light;
   }
 }
