@@ -42,9 +42,13 @@ const PATH = 1 / 60, PATHN = 210, isShot = (k: KickKind): k is ShotKind => k ===
 let ids = 0;
 export const nextId = (): number => ++ids;
 
+/** a person at the controls: their team, the player they have now and their buttons */
+export interface Seat { team: 0 | 1; id: number; pad: Pad; swAt: number; swList: number[] }
+const seat = (team: 0 | 1): Seat => ({ team, id: 0, pad: newPad(), swAt: -9, swList: [] });
 export class World {
-  ball: Ball = newBall(); actors: Actor[] = []; owner: number | null = null; holder: number | null = null; controlled = 0; receiver: number | null = null; time = 0; lastKick: { by: number; shot: boolean; at: number; kick: Kick; from: SetKind | null } | null = null; set: SetPiece | null = null; /** 1, or -1 after the teams change ends */ ends: 1 | -1 = 1; /** eleven a side: penalty areas count */ big = false; /** computer plays both sides */ robots = false; /** flagged offside: must leave the ball alone */ flagged = new Set<number>(); lastTeam: 0 | 1 = 0;
-  passAssist: AssistLevel = 'semi'; shotAssist: AssistLevel = 'semi'; readonly user: Pad = newPad(); events: WorldEvent[] = []; dead = false; /** a real game: keepers play the ball out, throw-ins are taken */ flow = false; /** who is celebrating */ party: number | null = null; /** false for pure movement drills */ hasBall = true; /** AI for everyone the user is not controlling */ ai: ((w: World, a: Actor, dt: number) => void) | null = null;
+  readonly seats: Seat[] = [seat(0)];
+  ball: Ball = newBall(); actors: Actor[] = []; owner: number | null = null; holder: number | null = null; receiver: number | null = null; time = 0; lastKick: { by: number; shot: boolean; at: number; kick: Kick; from: SetKind | null } | null = null; set: SetPiece | null = null; /** 1, or -1 after the teams change ends */ ends: 1 | -1 = 1; /** eleven a side: penalty areas count */ big = false; /** computer plays both sides */ robots = false; /** flagged offside: must leave the ball alone */ flagged = new Set<number>(); lastTeam: 0 | 1 = 0;
+  passAssist: AssistLevel = 'semi'; shotAssist: AssistLevel = 'semi'; events: WorldEvent[] = []; dead = false; /** a real game: keepers play the ball out, throw-ins are taken */ flow = false; /** who is celebrating */ party: number | null = null; /** false for pure movement drills */ hasBall = true; /** AI for everyone the user is not controlling */ ai: ((w: World, a: Actor, dt: number) => void) | null = null;
   readonly path = new Float32Array(PATHN * 3); private pathAge = 9; private rnd: () => number; private pb: Ball = newBall(); private ghost: MoveState = { x: 0, z: 0, vx: 0, vz: 0, face: 0, energy: 1 };
   constructor(seed = 1) { this.rnd = mulberry(seed); setField(false); }
 
@@ -54,20 +58,31 @@ export class World {
   }
   rand(): number { return this.rnd(); }
   gauss(): number { return this.rnd() + this.rnd() + this.rnd() - 1.5; }
+  /** the first person's player and buttons */
+  get controlled(): number { return this.seats[0]!.id; } set controlled(v: number) { this.seats[0]!.id = v; }
+  get user(): Pad { return this.seats[0]!.pad; }
   get me(): Actor { return this.actors[this.controlled]!; }
+  /** a second person joins, for the other side or for ours */
+  join(duo: 'versus' | 'coop' | undefined, id = 0): void { this.seats.length = 1; if (duo) { const s = seat(duo === 'versus' ? 1 : 0); s.id = id; this.seats.push(s); } }
+  /** who is moving this player, if anybody */ ctl(id: number): Seat | null { if (this.robots) return null; for (const s of this.seats) if (s.id === id) return s; return null; }
+  private seatOf(id: number): Seat | null { for (const s of this.seats) if (s.id === id) return s; return null; }
+  human(team: number): boolean { return !this.robots && this.seats.some((s) => s.team === team); }
+  /** the person on this team closest to a spot; whoever is on the ball is left alone if there is a choice */
+  lead(team: number, to: { x: number; z: number } = this.ball, any = false): Seat | null { if (this.robots && !any) return null; let b: Seat | null = null, c = 1e9; for (const s of this.seats) if (s.team === team) { const a = this.actors[s.id], d = (a ? this.dist(a, to) : 500) + (any && (this.owner === s.id || this.holder === s.id) ? 1000 : 0); if (d < c) { c = d; b = s; } } return b; }
+  private seatAt(a: Actor): void { if (this.seatOf(a.id)) return; const s = this.lead(a.team, a, true); if (s) s.id = a.id; }
   /** direction a team attacks along x */ attack(team: number): 1 | -1 { return (team === 0 ? this.ends : -this.ends) as 1 | -1; }
   /** inside the penalty area this team defends */ inBox(team: number, x: number, z: number): boolean { return x * -this.attack(team) > GOAL.X - 16.5 && Math.abs(z) < 20.16 && Math.abs(x) <= GOAL.X; }
   dist(a: { x: number; z: number }, b: { x: number; z: number }): number { return Math.hypot(a.x - b.x, a.z - b.z); }
   put(a: Actor, x: number, z: number, face: number): void { Object.assign(a, { x, z, face, vx: 0, vz: 0, charge: null, order: null, kick: null, plan: null, act: null, tap: null, off: 0, follow: 0, stun: 0, dive: null, seen: 0, read: null, run: 0, think: 0, last: -9, trick: null, duel: null, down: null, toss: null, show: null, bait: null, clash: 0, slow: 0, press: null, grip: 0 }); }
   /** dead ball at this player's feet */
-  give(a: Actor): void { Object.assign(this.ball, newBall(a.x + Math.sin(a.face) * 0.45, a.z + Math.cos(a.face) * 0.45)); this.owner = a.id; this.holder = null; this.receiver = null; this.lastTeam = a.team; this.dead = false; this.party = null; this.lastKick = null; this.set = null; this.flagged.clear(); this.pathAge = 9; if (a.team === 0 && !a.keeper) this.controlled = a.id; }
+  give(a: Actor): void { Object.assign(this.ball, newBall(a.x + Math.sin(a.face) * 0.45, a.z + Math.cos(a.face) * 0.45)); this.owner = a.id; this.holder = null; this.receiver = null; this.lastTeam = a.team; this.dead = false; this.party = null; this.lastKick = null; this.set = null; this.flagged.clear(); this.pathAge = 9; if (!a.keeper) this.seatAt(a); }
   /** a restart from a still ball */
-  place(kind: SetKind, a: Actor, x: number, z: number, face: number, back: number, room: number): void { this.put(a, x - Math.sin(face) * back, z - Math.cos(face) * back, face); this.give(a); Object.assign(this.ball, newBall(x, z)); if (a.team === 0) this.controlled = a.id; this.set = { kind, team: a.team, taker: a.id, x, z, back, t: 0, room }; if (kind === 'throw') { this.hand(a); this.set = { kind, team: a.team, taker: a.id, x, z, back: 0, t: 0, room }; } }
+  place(kind: SetKind, a: Actor, x: number, z: number, face: number, back: number, room: number): void { this.put(a, x - Math.sin(face) * back, z - Math.cos(face) * back, face); this.give(a); Object.assign(this.ball, newBall(x, z)); this.seatAt(a); this.set = { kind, team: a.team, taker: a.id, x, z, back, t: 0, room }; if (kind === 'throw') { this.hand(a); this.set = { kind, team: a.team, taker: a.id, x, z, back: 0, t: 0, room }; } }
   drop(x: number, z: number, vx = 0, vz = 0): void { Object.assign(this.ball, newBall(x, z)); if (vx || vz) rollBall(this.ball, vx, vz); this.owner = this.holder = this.receiver = null; this.dead = false; this.party = null; this.lastKick = null; this.set = null; this.flagged.clear(); this.pathAge = 9; }
   /** ball in this player's hands: the keeper, or a throw-in */
   hand(a: Actor): void { this.give(a); this.owner = null; this.holder = a.id; a.grip = 0; }
 
-  /** empty the pitch for a new session */ clear(small = false): void { setField(small); this.actors.length = 0; this.controlled = 0; this.owner = this.holder = this.receiver = null; this.events.length = 0; this.lastKick = null; this.dead = false; this.flow = false; this.big = false; this.robots = false; this.ends = 1; this.set = null; this.flagged.clear(); this.party = null; this.hasBall = true; this.ai = null; this.ball = newBall(); this.pathAge = 9; }
+  /** empty the pitch for a new session */ clear(small = false): void { setField(small); this.actors.length = 0; this.seats.length = 1; this.controlled = 0; this.owner = this.holder = this.receiver = null; this.events.length = 0; this.lastKick = null; this.dead = false; this.flow = false; this.big = false; this.robots = false; this.ends = 1; this.set = null; this.flagged.clear(); this.party = null; this.hasBall = true; this.ai = null; this.ball = newBall(); this.pathAge = 9; }
 
   // ---------- prediction ----------
   /** the ball has just been touched: look again at where it is going */ fresh(): void { this.pathAge = 9; this.predict(); }
@@ -86,7 +101,7 @@ export class World {
     this.time += dt; this.pathAge += dt; if (this.hasBall && this.pathAge > 0.08) this.predict();
     for (const a of this.actors) if (a.active) {
       a.off -= dt; a.follow -= dt; a.stun -= dt; a.clash -= dt; a.slow -= dt; a.wise = Math.max(0, a.wise - dt * 0.12); if (a.bait && (a.bait.t -= dt) <= 0) a.bait = null; if (a.act) { a.act.t -= dt; if (a.act.t < -0.5 && !a.kick && !a.trick && !a.duel && !a.toss) a.act = null; } if (a.tap) { a.tap.t -= dt; if (a.tap.t < -0.3) a.tap = null; }
-      if (a.id === this.controlled && a.team === 0 && !this.robots) { Object.assign(a.pad, this.user); this.user.trick = null; } else this.ai?.(this, a, dt);
+      const me = this.ctl(a.id); if (me) { Object.assign(a.pad, me.pad); me.pad.trick = null; } else this.ai?.(this, a, dt);
       if (this.hasBall) { this.buttons(a, dt); this.tryKick(a, dt); } this.movement(a, dt); if (this.hasBall) this.plays(a, dt);
     }
     if (this.set) this.standOff(dt); this.bump(); if (!this.hasBall) return; if (this.holder !== null) { const h = this.actors[this.holder]!, b = this.ball; Object.assign(b, { x: h.x + Math.sin(h.face) * 0.34, y: 1.12, z: h.z + Math.cos(h.face) * 0.34, vx: h.vx, vy: 0, vz: h.vz, wx: 0, wy: 0, wz: 0 }); this.pathAge = 9; return; }
@@ -139,7 +154,7 @@ export class World {
     const o = a.order; if (!o || a.kick || a.stun > 0 || a.dive || a.duel || a.down || a.toss || a.show) return; o.age += dt; if (a.trick) { if (a.trick.act && !a.trick.out && o.age < 0.5) return; endTrick(a); }
     if (this.holder === a.id) { a.order = null; this.throwBy(a, o.aim ?? a.face, o.power, a.keeper && o.kind !== 'ground' && o.kind !== 'driven'); return; }
     const mine = this.owner === a.id || this.holder === a.id, coming = this.receiver === a.id || (this.owner === null && !this.dead); if (o.age > (mine ? 1.6 : coming ? 2.6 : 0.5) || this.dead) { a.order = null; return; }
-    if (a.meant !== null && (a.id !== this.controlled || this.robots)) o.aim = this.lookFor(a);
+    if (a.meant !== null && !this.ctl(a.id)) o.aim = this.lookFor(a);
     if (!mine && !coming) return; if (this.holder === a.id) this.holder = null; if ((a.passive || a.off > 0) && !mine) return;
     const dir = this.kickDir(a, o), turn = angDiff(dir, a.face); let heel = false, face = dir - clamp(turn, -0.75, 0.75); if (Math.abs(turn) > 2.35 && (o.kind === 'ground' || o.kind === 'driven') && Math.hypot(a.vx, a.vz) > 1) { heel = true; face = dir + Math.PI; }
     const need = Math.abs(angDiff(face, a.face)) / 12;
@@ -164,11 +179,11 @@ export class World {
 
   // ---------- moving ----------
   private movement(a: Actor, dt: number): void {
-    const p = a.pad, k = a.kick, b = this.ball; let m: MoveInput = { mx: p.mx, mz: p.mz, sprint: p.sprint, jockey: p.jockey, face: p.face };
+    const p = a.pad, k = a.kick; let m: MoveInput = { mx: p.mx, mz: p.mz, sprint: p.sprint, jockey: p.jockey, face: p.face };
     if (a.dive) { this.diveMove(a, dt); a.move = noInput(); return; } if (a.down) { downStep(this, a, dt); confine(a); return; } if (a.show) { showStep(this, a, dt); confine(a); return; } if (a.duel) { duelStep(this, a, dt); confine(a); return; } if (a.toss) { tossStep(this, a, dt); return; }
     if (a.trick && !k && (trickWait(this, a, dt) || a.trick?.act)) { trickMove(this, a, dt); confine(a); return; }
     if (this.set?.taker === a.id && this.holder !== a.id && !k) { a.move = this.address(a, dt); return; }
-    if (this.holder === a.id && (!a.keeper || a.id === this.controlled)) { const f = Math.hypot(p.mx, p.mz) > 0.3 ? Math.atan2(p.mx, p.mz) : a.face; a.vx = a.vz = 0; a.face += clamp(angDiff(f, a.face), -4 * dt, 4 * dt); a.move = noInput(); return; }
+    if (this.holder === a.id && (!a.keeper || this.seatOf(a.id))) { const f = Math.hypot(p.mx, p.mz) > 0.3 ? Math.atan2(p.mx, p.mz) : a.face; a.vx = a.vz = 0; a.face += clamp(angDiff(f, a.face), -4 * dt, 4 * dt); a.move = noInput(); return; }
     if (k) {
       // arrive with the ball exactly at the striking foot
       const t = Math.max(k.act.t, dt), [bx, , bz] = this.at(t), sn = Math.sin(k.face), cs = Math.cos(k.face), nx = bx - (k.ox * cs + k.oz * sn), nz = bz - (k.oz * cs - k.ox * sn); k.act.x = bx; k.act.z = bz;
@@ -179,8 +194,8 @@ export class World {
     else if (a.follow > 0) { const v = Math.hypot(a.vx, a.vz), s = clamp01(v / JOG) * 0.8; m = { mx: v > 0.4 ? (a.vx / v) * s : 0, mz: v > 0.4 ? (a.vz / v) * s : 0, sprint: false, jockey: false, face: null }; }
     else if (a.bait) m = { mx: a.bait.x, mz: a.bait.z, sprint: false, jockey: !a.bait.x && !a.bait.z, face: a.face };
     else if (this.hasBall && this.owner === a.id) m = this.dribble(a, m);
-    else if (a.id === this.controlled && a.team === 0 && !this.robots && p.pass && this.owner !== null && this.actors[this.owner]!.team === 1 && !a.keeper) m = this.contain(a, m);
-    else if (a.id === this.controlled && a.team === 0 && !this.robots && this.hasBall && this.owner === null && !this.dead && !this.flagged.has(a.id)) m = this.meet(a, m);
+    else if (this.ctl(a.id) && p.pass && this.owner !== null && this.actors[this.owner]!.team !== a.team && !a.keeper) m = this.contain(a, m);
+    else if (this.ctl(a.id) && this.hasBall && this.owner === null && !this.dead && !this.flagged.has(a.id)) m = this.meet(a, m);
     if (a.slow > 0) m = { ...m, cap: Math.min(m.cap ?? 9, 3.4) };
     a.move = m; stepPlayer(a, a.skill, m, dt); if (a.energy > a.fit) a.energy = a.fit; confine(a);
   }
@@ -216,7 +231,7 @@ export class World {
     const k = a.kick; if (k) { if (k.act.t <= 0) this.strike(a, k); return; } if (this.set?.taker === a.id) return;
     if (a.trick?.act) { trickBall(this, a, dt); return; }
     const pl = a.plan; if (pl) { if (pl.act.t <= dt * 0.5) { a.plan = null; this.touch(a, pl); } return; }
-    if (a.passive || (this.flagged.has(a.id) && (a.id !== this.controlled || this.robots)) || a.off > 0 || a.stun > 0 || a.dive || a.duel || a.down || a.toss || a.show || a.bait || this.dead || this.holder !== null || a.keeper) return;
+    if (a.passive || (this.flagged.has(a.id) && !this.ctl(a.id)) || a.off > 0 || a.stun > 0 || a.dive || a.duel || a.down || a.toss || a.show || a.bait || this.dead || this.holder !== null || a.keeper) return;
     const own = this.owner === a.id, LEAD = 0.11, [bx, by, bz] = this.at(LEAD), px = a.x + a.vx * LEAD, pz = a.z + a.vz * LEAD, rx = bx - px, rz = bz - pz, dist = Math.hypot(rx, rz), since = this.time - a.last, b = this.ball;
     if (own) {
       // a move that is still waiting for the ball to come right may take one more touch
@@ -229,7 +244,7 @@ export class World {
       return;
     }
     const o = this.owner !== null ? this.actors[this.owner]! : null; if (o && o.team === a.team) return;
-    if (o) { if (dist < 0.72 && by < 0.5 && (a.id === this.controlled && a.team === 0 && !this.robots ? a.pad.jockey || a.pad.pass : !o.trick && this.dist(o, b) > 0.8) && since > 0.5) this.planTouch(a, 'tackle', LEAD, null); return; }
+    if (o) { if (dist < 0.72 && by < 0.5 && (this.ctl(a.id) ? a.pad.jockey || a.pad.pass : !o.trick && this.dist(o, b) > 0.8) && since > 0.5) this.planTouch(a, 'tackle', LEAD, null); return; }
     if (a.order || a.charge) { if (by < 0.45 && dist < 0.5 && a.charge && this.receiver !== a.id) this.planTouch(a, 'first', LEAD, null); return; }
     if (this.lastKick && this.lastKick.by === a.id && this.time - this.lastKick.at < 0.4) return;
     // a high ball needs a longer look
@@ -256,30 +271,29 @@ export class World {
     const loose = hard * lerp(1.15, 0.4, ctl); an += this.gauss() * (0.03 + loose * 0.75); v *= 1 + this.gauss() * (0.05 + loose * 0.4); vx = Math.sin(an) * v; vz = Math.cos(an) * v; if (first) { vx += b.vx * loose * 0.3; vz += b.vz * loose * 0.3; }
     if (dir === null && Math.hypot(vx, vz) < 0.5 && b.y < 0.3) vx = vz = 0;
     if (b.y > 0.5) kickBall(b, a.vx * 0.55 + vx * 0.4, 0.7, a.vz * 0.55 + vz * 0.4); else { const y = b.y; rollBall(b, vx, vz); b.y = y; }
-    a.last = this.time; this.owner = a.id; this.lastTeam = a.team; this.receiver = null; this.pathAge = 9; this.events.push({ type: 'touch', by: a.id, kind: pl.kind, speed: first ? rel : v }); if (first && a.team === 0 && this.controlled !== a.id) this.take(a.id);
+    a.last = this.time; this.owner = a.id; this.lastTeam = a.team; this.receiver = null; this.pathAge = 9; this.events.push({ type: 'touch', by: a.id, kind: pl.kind, speed: first ? rel : v }); if (first) this.take(a.id);
   }
-  take(id: number, any = false): void { if (this.controlled === id || (this.actors[id]!.keeper && !any)) return; const o = this.me; o.charge = null; o.order = null; this.controlled = id; const a = this.me; Object.assign(a.held, { pass: this.user.pass, through: this.user.through, lob: this.user.lob, shoot: this.user.shoot }); this.events.push({ type: 'control', id }); }
+  take(id: number, any = false, by?: Seat): void { const a = this.actors[id]!; if (this.seatOf(id) || (a.keeper && !any)) return; const s = by ?? this.lead(a.team, a, true); if (!s) return; const o = this.actors[s.id]!; o.charge = null; o.order = null; s.id = id; const u = s.pad; Object.assign(a.held, { pass: u.pass, through: u.through, lob: u.lob, shoot: u.shoot }); this.events.push({ type: 'control', id }); }
   /** switch to the team-mate in a direction, seen from the player you have */
-  switchTo(dir: number): void { const o = this.me; if (this.owner === this.controlled || this.holder === this.controlled) return; let b: Actor | null = null, c = 1.1; for (const m of this.actors) { if (!m.active || m.team !== 0 || m.keeper || m === o) continue; const e = Math.abs(angDiff(Math.atan2(m.x - o.x, m.z - o.z), dir)) + this.dist(m, o) * 0.012; if (e < c) { c = e; b = m; } } if (b) this.take(b.id); }
-  private swAt = -9; private swList: number[] = [];
+  switchTo(dir: number, s: Seat = this.seats[0]!): void { const o = this.actors[s.id]!; if (this.owner === s.id || this.holder === s.id) return; let b: Actor | null = null, c = 1.1; for (const m of this.actors) { if (!m.active || m.team !== s.team || m.keeper || this.seatOf(m.id)) continue; const e = Math.abs(angDiff(Math.atan2(m.x - o.x, m.z - o.z), dir)) + this.dist(m, o) * 0.012; if (e < c) { c = e; b = m; } } if (b) this.take(b.id, false, s); }
   /** who the switch button would pick: soonest to the ball, goal side first. Quick repeated presses go down the list. */
-  nextUp(fresh = this.time - this.swAt > 0.9): Actor | null {
-    const [bx, , bz] = this.at(0.3), g = -this.attack(0) * GOAL.X, bd = Math.hypot(bx - g, bz), skip = new Set(fresh ? [this.controlled] : [...this.swList, this.controlled]); let b: Actor | null = null, c = 1e9;
-    for (const m of this.actors) { if (!m.active || m.team !== 0 || m.keeper || skip.has(m.id)) continue; const d = Math.hypot(m.x - bx, m.z - bz), e = d + (Math.hypot(m.x - g, m.z) > bd + 1 ? 4 : 0) + (m.down ? 12 : 0); if (e < c) { c = e; b = m; } } return b;
+  nextUp(fresh?: boolean, s: Seat = this.seats[0]!): Actor | null { fresh ??= this.time - s.swAt > 0.9;
+    const [bx, , bz] = this.at(0.3), g = -this.attack(s.team) * GOAL.X, bd = Math.hypot(bx - g, bz), skip = new Set([...(fresh ? [] : s.swList), ...this.seats.map((q) => q.id)]); let b: Actor | null = null, c = 1e9;
+    for (const m of this.actors) { if (!m.active || m.team !== s.team || m.keeper || skip.has(m.id)) continue; const d = Math.hypot(m.x - bx, m.z - bz), e = d + (Math.hypot(m.x - g, m.z) > bd + 1 ? 4 : 0) + (m.down ? 12 : 0); if (e < c) { c = e; b = m; } } return b;
   }
   /** nearest useful team-mate, for the switch button */
-  switchPlayer(): void { if (this.big) { if (this.owner === this.controlled || this.holder === this.controlled || this.set?.taker === this.controlled) return; const fresh = this.time - this.swAt > 0.9, n = this.nextUp(fresh); if (fresh) this.swList = []; this.swList.push(this.controlled); this.swAt = this.time; if (n) this.take(n.id); return; } const i = this.at(0.4), n = this.nearest(0, { x: i[0], z: i[2] }, this.controlled); if (n && this.owner !== this.controlled) this.take(n.id); }
+  switchPlayer(s: Seat = this.seats[0]!): void { if (this.big) { if (this.owner === s.id || this.holder === s.id || this.set?.taker === s.id) return; const fresh = this.time - s.swAt > 0.9, n = this.nextUp(fresh, s); if (fresh) s.swList = []; s.swList.push(s.id); s.swAt = this.time; if (n) this.take(n.id, false, s); return; } const i = this.at(0.4), n = this.nearest(0, { x: i[0], z: i[2] }, this.controlled); if (n && this.owner !== this.controlled) this.take(n.id); }
 
   private strike(a: Actor, k: KickPlan): void {
     a.kick = null; const b = this.ball, sn = Math.sin(a.face), cs = Math.cos(a.face), ex = a.x + k.ox * cs + k.oz * sn, ez = a.z + k.oz * cs - k.ox * sn, miss = Math.hypot(b.x - ex, b.z - ez); const other = this.owner !== null && this.owner !== a.id;
     if (miss > 0.55 || other || this.holder !== null || this.dead) { a.follow = 0.25; a.off = 0.2; return; }
-    const o = k.order; if (a.meant !== null && (a.id !== this.controlled || this.robots) && o.kind !== 'through' && o.kind !== 'lobthrough') o.aim = this.lookFor(a); const s = a.skill, side = this.attack(a.team), shot = isShot(o.kind), head = k.strike === 'header', vol = k.strike === 'volley', foot = k.act.foot; let q: Kick;
-    if (shot) { const kind: ShotKind = head ? 'header' : vol && o.kind === 'shot' ? 'volley' : (o.kind as ShotKind); q = solveShot(kind, b, o.aim, o.power, side, SHOT_ASSIST[a.id === this.controlled ? this.shotAssist : 'semi'], s.shooting, this.shotAssist === 'manual' && a.id === this.controlled, this.set?.kind === 'free' ? 1.22 : 1); }
-    else { const ai = a.id !== this.controlled || this.robots; const mates: Mate[] = this.actors.filter((m) => m.active && m.team === a.team && m.id !== a.id && (ai && a.meant !== null ? m.id === a.meant : !m.keeper)); q = solvePass(o.kind as PassKind, b, o.aim ?? a.face, head ? o.power * 0.5 : o.power, mates, PASS_ASSIST[a.id === this.controlled ? (this.robots ? 'assisted' : this.passAssist) : a.meant !== null ? 'assisted' : 'semi'], side); a.meant = null; if (k.strike === 'backheel') { const v = Math.hypot(q.vx, q.vz), f = Math.min(1, 13 / Math.max(v, 1)); q.vx *= f; q.vz *= f; q.wx *= f; q.wz *= f; } }
+    const o = k.order, mine = !!this.seatOf(a.id); if (a.meant !== null && !this.ctl(a.id) && o.kind !== 'through' && o.kind !== 'lobthrough') o.aim = this.lookFor(a); const s = a.skill, side = this.attack(a.team), shot = isShot(o.kind), head = k.strike === 'header', vol = k.strike === 'volley', foot = k.act.foot; let q: Kick;
+    if (shot) { const kind: ShotKind = head ? 'header' : vol && o.kind === 'shot' ? 'volley' : (o.kind as ShotKind); q = solveShot(kind, b, o.aim, o.power, side, SHOT_ASSIST[mine ? this.shotAssist : 'semi'], s.shooting, this.shotAssist === 'manual' && mine, this.set?.kind === 'free' ? 1.22 : 1); }
+    else { const ai = !this.ctl(a.id); const mates: Mate[] = this.actors.filter((m) => m.active && m.team === a.team && m.id !== a.id && (ai && a.meant !== null ? m.id === a.meant : !m.keeper)); q = solvePass(o.kind as PassKind, b, o.aim ?? a.face, head ? o.power * 0.5 : o.power, mates, PASS_ASSIST[mine ? (this.robots ? 'assisted' : this.passAssist) : a.meant !== null ? 'assisted' : 'semi'], side); a.meant = null; if (k.strike === 'backheel') { const v = Math.hypot(q.vx, q.vz), f = Math.min(1, 13 / Math.max(v, 1)); q.vx *= f; q.vz *= f; q.wx *= f; q.wz *= f; } }
     const run = Math.hypot(a.vx, a.vz), st = strainOf({ twist: k.strike === 'backheel' ? 1.1 : angDiff(q.given, a.face), pressure: this.pressure(a), weak: !head && foot !== a.strong, weakSkill: s.weakFoot, incoming: k.incoming, run, height: head ? 0.35 : b.y, over: (o.kind === 'power' ? 0.12 : 0) + (shot ? 0.35 * smooth(0.85, 1, o.power) : 0) + miss * 0.3 }), sd = spread(st, shot ? s.shooting : s.passing) * (shot ? 1.7 : 1);
     const e = this.gauss() * sd, c = Math.cos(e), n = Math.sin(e), vx = q.vx * c + q.vz * n, vz = q.vz * c - q.vx * n, lift = shot && !head ? Math.max(0, this.gauss() * sd * 0.8) * Math.hypot(q.vx, q.vz) : 0, w = 1 - Math.abs(this.gauss()) * st * 0.12; kickBall(b, vx * w, q.vy * w + lift, vz * w, q.wx, q.wy, q.wz);
     const from = this.set?.kind ?? null; this.set = null; a.follow = shot ? 0.26 : 0.16; a.off = from ? 1.2 : 0.42; a.last = this.time; this.owner = null; this.lastTeam = a.team; this.pathAge = 9; this.predict(); this.lastKick = { by: a.id, shot, at: this.time, kick: q, from }; this.events.push({ type: 'kick', by: a.id, kick: q, speed: Math.hypot(b.vx, b.vy, b.vz), strike: k.strike });
-    this.receiver = null; if (!shot) { let r = q.target; if (r === null) { let bt = 3.2; for (const m of this.actors) if (m.active && m.team === a.team && !m.keeper && m.id !== a.id) { const i = this.intercept(m); if (i.t < bt) { bt = i.t; r = m.id; } } } this.receiver = r; if (r !== null && a.id === this.controlled && a.team === 0) this.take(r); }
+    this.receiver = null; if (!shot) { let r = q.target; if (r === null) { let bt = 3.2; for (const m of this.actors) if (m.active && m.team === a.team && !m.keeper && m.id !== a.id) { const i = this.intercept(m); if (i.t < bt) { bt = i.t; r = m.id; } } } this.receiver = r; const s = this.seatOf(a.id); if (r !== null && s) this.take(r, false, s); }
   }
 
   // ---------- bodies ----------

@@ -2,7 +2,7 @@
 
 **Goal:** a playable 3D football game in the browser that feels like EA FC: broadcast camera, controller first, weighty players, semi-assisted passing and shooting, skill moves, and animation that flows. It ships at https://coder-4847.github.io/Football-Simulator/.
 
-**Built by:** Opus 5.6 on Medium effort, one stage per session. Each stage ends in something you can play, and has checks it must pass before the next one starts.
+Each stage ends in something you can play, and has checks it must pass before the next one starts.
 
 ---
 
@@ -150,7 +150,7 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 
 **Good to know:** rain is visual only. The three stadiums are light baked for day and dusk; the crowd are flat pictures that turn to face the camera, so they look simple in close-ups. The referee and assistants follow play but do not get in the way of it. **Not checked yet:** a physical controller, and frame rate and photo time on a real graphics card. Crowd sound comes in Stage 6.
 
-## Stage 6: Finish, polish and ship
+## Stage 6: Finish, polish and ship (done)
 
 - Menus fully usable on a controller: Kick Off, Tournament, Training, Settings.
 - Team select, line-ups, formations, tactics, scoreboard, radar and match stats.
@@ -160,6 +160,10 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 - **Final step:** commit and push everything, deploy, load the live site to confirm the new build is running, then send you the github.io link.
 
 **Must pass:** all tests green; full match on the live site with no errors.
+
+**Measured:** 105 automated tests pass. Kick Off, Tournament, Settings and button changes were driven from start to finish with simulated controllers only, including two at once. Crowd level roughly doubles near goal and doubles again for a goal, without clipping. The resolution drops to as little as 55% when frames run late and climbs back when they do not.
+
+**Good to know:** two players share one broadcast camera, so an arrow at the edge of the screen shows a player who is out of the picture. In a tournament the second player can only join your team. A cup match you leave early is not counted and can be played again. **Not checked:** a physical controller, how the sound comes across by ear, and frame rate on a real graphics card.
 
 ---
 

@@ -26,6 +26,12 @@ export function teamOf(club: Club): Team {
   const N: Partial<Record<Role, number[]>> = { GK: [1, 13], LB: [3, 12], LWB: [3], RB: [2], RWB: [2], CB: [5, 4, 15, 6], DM: [6, 16, 14], CM: [8, 18, 20], AM: [10], LM: [11], RM: [7], LW: [11], RW: [7, 17], ST: [9, 19, 21] }, used = new Set<number>(), num = (q: Role): number => { let n = (N[q] ?? []).find((k) => !used.has(k)) ?? 22; while (used.has(n)) n++; used.add(n); return n; };
   const roles = [...FORMATIONS[formation]!.map((s) => s.role), ...BENCH], team: Team = { club, formation, rating, players: roles.map((q, i) => player(r, q, rating - (i > 10 ? 5 : 0), pool[i]!, num(q))) }; cache.set(club.id, team); return team;
 }
+/** the squad with the chosen eleven (shirt numbers) at the front */
+export function pickEleven(t: Team, nums?: number[]): Player[] | null {
+  if (!nums) return null; const a = nums.map((n) => t.players.find((p) => p.number === n)); if (a.length !== 11 || a.some((p) => !p) || new Set(a).size !== 11 || a.filter((p) => p!.role === 'GK').length !== 1 || a[0]!.role !== 'GK') return null; return [...(a as Player[]), ...t.players.filter((p) => !a.includes(p))];
+}
+/** eighteen in order for this shape: the saved eleven if there is one, else the best fit */
+export function lineFor(t: Team, shape: string, saved: Record<string, number[]> = {}): Player[] { const p = pickEleven(t, saved[`${t.club.id}/${shape}`]); return p ?? [...lineUp(t.players.slice(0, 11), shape), ...t.players.slice(11)]; }
 /** puts the best-suited of the first eleven into the slots of another shape */
 export function lineUp(eleven: Player[], formation: string): Player[] {
   const slots = FORMATIONS[formation]!, left = eleven.slice(), out: Player[] = []; const order = slots.map((_, i) => i).sort((a, b) => Number(slots[b]!.role === 'GK') - Number(slots[a]!.role === 'GK') || Math.abs(slots[b]!.side) - Math.abs(slots[a]!.side));

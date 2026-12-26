@@ -43,8 +43,18 @@ export class Stage {
     const m = this.mood, was = hide.map((o) => o.visible), pm = new THREE.PMREMGenerator(this.renderer), fog = this.scene.fog; hide.forEach((o) => (o.visible = false)); this.scene.fog = null; this.scene.backgroundIntensity = m.env; this.scene.environment = null; const rt = pm.fromScene(this.scene, 0, 0.5, 900, { size: 128, position: new THREE.Vector3(0, 1.6, 0) } as never); this.envRT?.dispose(); this.envRT = rt; this.scene.environment = rt.texture; this.scene.environmentIntensity = 1; this.scene.backgroundIntensity = m.show; this.scene.fog = fog; hide.forEach((o, i) => (o.visible = was[i]!)); pm.dispose();
   }
   private shadows(): void { const p = PRESETS[this.quality], sun = this.mood.sunPow > 0; this.lamps.forEach((l, i) => { const on = l.visible && (i === 0 ? true : i <= (sun ? Math.max(1, p.floods - 2) : p.floods)), px = i ? Math.min(2048, p.shadow) : p.shadow; l.castShadow = on; if (l.shadow.mapSize.x !== px) { l.shadow.mapSize.set(px, px); l.shadow.map?.dispose(); l.shadow.map = null; } }); }
+  /** share of the full resolution in use */ sharp = 1; private ft = 0; private fn = 0; private good = 0; private trust = 6;
+  private ratio(): number { return Math.min(window.devicePixelRatio * PRESETS[this.quality].scale, 2) * this.sharp; }
+  /** drops the resolution when frames run late, and tries more again after a calm spell; a step that fails makes it wait longer */
+  adapt(sec: number): void {
+    if (sec > 0.25) return; this.ft += sec; if (++this.fn < 40) return; const ms = (this.ft / this.fn) * 1000; this.good = ms < 17.6 ? this.good + this.ft : 0; this.ft = this.fn = 0; if (ms > 19.5 && this.sharp > 0.56) { if (this.raised) this.trust = Math.min(90, this.trust * 2); this.raised = false; this.sharpen(Math.max(0.55, this.sharp * (ms > 28 ? 0.8 : 0.9))); } else if (this.sharp < 1 && this.good > this.trust) { this.raised = true; this.good = 0; this.sharpen(Math.min(1, this.sharp * 1.09)); }
+  }
+  private raised = false;
+  sharpen(k: number): void { if (k === this.sharp) return; this.sharp = k; this.renderer.setPixelRatio(this.ratio()); this.resize(); }
+  /** a first guess from the name of the graphics card */
+  suggest(): Quality { const g = this.renderer.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); return /swiftshader|llvmpipe|basic render|software/i.test(n) ? 'low' : /mali|adreno|powervr|intel(?!.*\barc\b)|radeon\(tm\) (graphics|vega)/i.test(n) ? 'medium' : 'high'; }
   setQuality(q: Quality): void {
-    this.quality = q; const p = PRESETS[q], r = this.renderer; r.setPixelRatio(Math.min(window.devicePixelRatio * p.scale, 2)); this.shadows();
+    this.quality = q; this.sharp = 1; this.good = 0; const p = PRESETS[q], r = this.renderer; r.setPixelRatio(this.ratio()); this.shadows();
     this.composer?.dispose(); const c = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: Math.min(p.msaa, r.capabilities.maxSamples) }); c.addPass(new RenderPass(this.scene, this.camera));
     if (p.ao) { const ao = new N8AOPostPass(this.scene, this.camera, 1, 1); ao.configuration.aoRadius = 0.6; ao.configuration.distanceFalloff = 0.6; ao.configuration.intensity = 2.4; ao.configuration.halfRes = q !== 'ultra'; ao.configuration.gammaCorrection = false; c.addPass(ao); }
     this.bloom = p.bloom ? new BloomEffect({ intensity: 0.35 + 0.45 * this.mood.dark, luminanceThreshold: 1.1, luminanceSmoothing: 0.3, mipmapBlur: true, radius: 0.6 }) : null;

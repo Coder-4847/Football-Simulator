@@ -13,3 +13,6 @@ for t in head/head-round head/head-oval head/head-square head/head-rectangular h
 for s in 008:1 009:12 010:6 011:1 013:42 016:58 033:2 035:34 038:4 049:6 069:75 074:20 075:20 077:16 079:94 080:46 087:3 090:18 102:33 104:53 105:62 114:2 124:12 127:38 140:9 141:34 143:42; do
   d=${s%:*}; p=$(printf %02d $((10#$d))); for i in $(seq 1 "${s#*:}"); do echo "$CMU/$d/${p}_$(printf %02d "$i").bvh"; done
 done | (cd cmu && xargs -P 16 -n 1 curl -sfLO)
+mkdir -p sound; OGA=https://opengameart.org/sites/default/files
+curl -sfLo sound/cheer.zip "$OGA/gregor_quendel_-_free_crowd_cheering_sounds_-_mp3.zip" && unzip -qo sound/cheer.zip -d sound && rm sound/cheer.zip
+curl -sfLo sound/applause.wav "$OGA/applause-clapping-church-crowd-immersive.wav"

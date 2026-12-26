@@ -30,8 +30,8 @@ export abstract class Base { clock: number | null = null; big = ''; small = ''; 
   private wait0 = -1;
   /** after a goal: the scorer picks a celebration with a kick button, or gets one at random */
   protected cheer(w: World, dt: number, goal: WorldEvent | null): void {
-    if (goal && goal.type === 'goal') { const team = goal.side === w.attack(0) ? 0 : 1, by = w.actors[goal.by], a = by && by.team === team && !by.keeper ? by : w.nearest(team as 0 | 1, w.ball); if (!a) return; w.party = a.id; for (const q of w.actors) q.run = 0; if (team === 0) w.take(a.id); this.wait0 = 0.95; }
-    if (this.wait0 < 0 || w.party === null) return; this.wait0 -= dt; const a = w.actors[w.party]!, u = w.user, mine = a.team === 0 && !w.robots; if (mine && this.wait0 > 0.75) return; const n = !mine ? (this.wait0 < 0.3 ? 6 + Math.floor(w.rand() * 3) : -1) : u.pass ? 0 : u.shoot ? 3 : u.lob ? 7 : u.through ? 5 : this.wait0 < 0 ? Math.floor(w.rand() * CELEBRATIONS) : -1; if (n >= 0) { if (!a.dive && !a.down) celebrate(w, a, n); this.wait0 = -1; }
+    if (goal && goal.type === 'goal') { const team = goal.side === w.attack(0) ? 0 : 1, by = w.actors[goal.by], a = by && by.team === team && !by.keeper ? by : w.nearest(team as 0 | 1, w.ball); if (!a) return; w.party = a.id; for (const q of w.actors) q.run = 0; w.take(a.id); this.wait0 = 0.95; }
+    if (this.wait0 < 0 || w.party === null) return; this.wait0 -= dt; const a = w.actors[w.party]!, u = (w.ctl(a.id) ?? w.lead(a.team) ?? w.seats[0]!).pad, mine = w.human(a.team); if (mine && this.wait0 > 0.75) return; const n = !mine ? (this.wait0 < 0.3 ? 6 + Math.floor(w.rand() * 3) : -1) : u.pass ? 0 : u.shoot ? 3 : u.lob ? 7 : u.through ? 5 : this.wait0 < 0 ? Math.floor(w.rand() * CELEBRATIONS) : -1; if (n >= 0) { if (!a.dive && !a.down) celebrate(w, a, n); this.wait0 = -1; }
   }
 }
 
@@ -44,14 +44,14 @@ export class FreePlay extends Base implements Session {
 
 /** Your attack against defenders and a keeper. Each attack ends with a goal, a save, a loss or the ball going out. */
 export class Attack extends Base implements Session {
-  readonly id = 'attack'; readonly name = 'Attack v defence'; private wait = -1; private lost = 0; private held = 0; goals = 0; shots = 0; onTarget = 0; passes = 0; done = 0; private pending = false; private shotOut = false;
+  readonly id = 'attack'; readonly name = 'Attack v defence'; private wait = -1; private lost = 0; goals = 0; shots = 0; onTarget = 0; passes = 0; done = 0; private pending = false; private shotOut = false;
   constructor(readonly o: AttackOptions) { super(); }
   start(w: World): void {
     w.clear(); for (let i = 0; i <= this.o.mates; i++) { const s = SQUAD[i]!; w.add({ team: 0, x: s.home[0], z: s.home[1], face: R, name: s.name, number: s.number, stars: s.stars, skill: s.skill, home: { x: s.home[0], z: s.home[1] } }); }
     for (let i = 0; i < this.o.defenders; i++) { const s = RIVALS[i]!; w.add({ team: 1, x: s.home[0], z: s.home[1], face: -R, name: s.name, number: s.number, skill: S({ pace: 80, acceleration: 80, strength: 80, control: 74 }), home: { x: s.home[0], z: s.home[1] } }); }
     if (this.o.keeper) guard(w); w.ai = trainingAI(NORMAL); this.reset(w);
   }
-  private reset(w: World): void { const flip = w.rand() < 0.5 ? -1 : 1; for (const a of w.actors) { if (a.keeper) w.put(a, GOAL.X - 1.2, 0, -R); else w.put(a, a.home.x + (w.rand() - 0.5) * 3 - (a.team === 0 ? 4 : 0), a.home.z * flip + (w.rand() - 0.5) * 3, a.team ? -R : R); } for (const a of w.actors) if (!a.keeper) a.home.z *= flip; w.give(w.actors[0]!); this.wait = -1; this.lost = this.held = 0; this.pending = this.shotOut = false; }
+  private reset(w: World): void { const flip = w.rand() < 0.5 ? -1 : 1; for (const a of w.actors) { if (a.keeper) w.put(a, GOAL.X - 1.2, 0, -R); else w.put(a, a.home.x + (w.rand() - 0.5) * 3 - (a.team === 0 ? 4 : 0), a.home.z * flip + (w.rand() - 0.5) * 3, a.team ? -R : R); } for (const a of w.actors) if (!a.keeper) a.home.z *= flip; w.give(w.actors[0]!); this.wait = -1; this.lost = this.pending = this.shotOut = false; }
   private end(t: number, n?: Note): void { if (this.wait >= 0) return; this.wait = t; if (n) this.notes.push(n); }
   step(w: World, dt: number, ev: WorldEvent[]): void {
     for (const e of ev) {

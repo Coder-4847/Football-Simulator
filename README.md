@@ -1,8 +1,10 @@
 # Football Simulator
 
-A 3D football game for the browser, built for a controller. It is being rebuilt from scratch in six stages; see [PLAN.md](PLAN.md).
+A 3D football game for the browser, built for a controller.
 
-**Stages 1 to 5 are done:** full 11 v 11 matches against the computer in three stadiums, by day, dusk, night or rain, with 20 clubs, crowds, goal replays, cut-scenes and a path-traced photo mode.
+**Play it: https://coder-4847.github.io/Football-Simulator/**
+
+Full 11 v 11 matches for one or two players, a sixteen-club tournament, and training, in three stadiums by day, dusk, night or rain. There are 20 invented clubs, 24 skill moves, goal replays and a path-traced photo mode. [PLAN.md](PLAN.md) records how it was built and what was measured.
 
 ## Play
 
@@ -31,14 +33,19 @@ A 3D football game for the browser, built for a controller. It is being rebuilt 
 | Switch towards a player | Arrow keys | RS | R stick |
 | Mentality in a match | , and . | D-pad left and right | D-pad left and right |
 | Change camera | V | View | Create |
-| Restart | R | D-pad up | D-pad up |
+| Restart (training only) | R | D-pad up | D-pad up |
+| Change tab in menus | Q and E | LB and RB | L1 and R1 |
 | Pause | Esc | Menu | Options |
 
-Hold a kick button to fill the bar and let go to strike. Aim with the stick: assist only nudges you (at most 10° on passes and 5° on shots). Assisted and Manual are in settings.
+Hold a kick button to fill the bar and let go to strike. Aim with the stick: assist only nudges you (at most 10° on passes and 5° on shots). Assisted and Manual are in Settings. Kick, sprint, shield and movement buttons can all be changed under Settings, then Buttons; every hint on screen follows.
 
 Skill moves are read from the way your player faces: up is forward, right is to their right. Better players know more of them (one to five stars). The full list is under Controls, then All skill moves; Skill school teaches them one at a time, and `,` and `.` (or D-pad left and right) change the move. After a goal, press a kick button to pick a celebration.
 
-**Matches:** choose either club, one of five formations, five difficulty levels and the length of a half. Offside, advantage, cards, corners, free kicks, penalties and five substitutions all apply. Change shape, mentality or players under Pause, then Team management. Free kicks near goal and penalties are taken from behind the ball: lean the stick towards a post, hold shoot for power. When you face a penalty, hold the stick the way the keeper should dive. When your keeper has the ball, pass throws it and lob kicks it long. Player switching can be automatic, only for balls in the air, or manual (Settings); the faint arrow shows who you would get.
+**Two players:** under Kick off, then Players, each person presses left or right on their own controller or the keyboard. Take different sides, or both take the left side to play on the same team. In a tournament, two people can play on the same team.
+
+**Tournament:** sixteen clubs, either in groups and then a knockout, or straight knockout. The other matches are decided by the clubs' ratings, and progress is saved between visits. Level knockout ties go to extra time and penalties; a friendly can use the same rule under Match settings.
+
+**Matches:** choose either club, one of five formations, your line-up, five difficulty levels and the length of a half. Offside, advantage, cards, corners, free kicks, penalties and five substitutions all apply. Change shape, mentality, positions or players under Pause, then Team management. Free kicks near goal and penalties are taken from behind the ball: lean the stick towards a post, hold shoot for power. When you face a penalty, hold the stick the way the keeper should dive. When your keeper has the ball, pass throws it and lob kicks it long. Player switching can be automatic, only for balls in the air, or manual (Settings); the faint arrow shows who you would get.
 
 Difficulty changes how fast and how well opponents think. It never makes them run faster or kick harder.
 
@@ -69,7 +76,7 @@ npm install
 npm run dev
 ```
 
-`npm test` checks kits, stadium data, replays, movement, ball, assist limits, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches and animation quality without graphics. `npm run build` makes the production build.
+`npm test` checks kits, stadium data, replays, movement, ball, assist limits, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches the tournament, shoot-outs, two-player control, button changes and animation quality without graphics. `npm run build` makes the production build.
 
 ## How it works
 
@@ -81,13 +88,14 @@ npm run dev
 | `src/game`, `src/ui`, `src/input` | Clubs, modes, drills, replays, cut-scenes, menus, HUD, controller and keyboard |
 | `tools` | Builds the player and animation data, and path traces the light in each stadium (`npm run bake`, needed only after changing `src/render/arena.ts`) |
 
-To rebuild the assets: `pip install numpy scipy pillow`, `tools/fetch.sh`, then `npm run assets`.
+To rebuild the assets: `pip install numpy scipy pillow`, `tools/fetch.sh`, then `npm run assets`. `python3 tools/build_sound.py` (needs ffmpeg) rebuilds the crowd.
 
 ## Credits
 
 - **Motion capture:** The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. BVH conversion by Bruce Hahne.
 - **Player body:** [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh and targets, CC0.
 - **Skies:** Kloofendal 48d Partly Cloudy, Belfast Sunset, Overcast Soil and Qwantani Night (all Pure Sky versions), [Poly Haven](https://polyhaven.com), CC0.
+- **Crowd:** made from [Free Crowd Cheering Sounds](https://opengameart.org/content/free-crowd-cheering-sounds) by Gregor Quendel ([gregorquendel.com](https://www.gregorquendel.com)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); layered, re-pitched, looped and given stadium reverb here. Applause from [OpenGameArt](https://opengameart.org/content/applause-in-a-large-hall-or-church), CC0. Every other sound is synthesised.
 - **Libraries:** three.js and three-mesh-bvh (MIT), postprocessing (Zlib), n8ao (CC0). Fonts: Barlow and Barlow Condensed (OFL).
 
 All clubs, crests, sponsors and players are invented.

@@ -78,7 +78,7 @@ function done(w: World, a: Actor, k: Trick): void { a.off = Math.max(a.off, 0.1)
 /** defenders in front may buy the feint: the closer to the right distance, and the less they have seen of it, the better it sells */
 function bait(w: World, a: Actor, k: Trick): void {
   for (const o of w.actors) {
-    if (!o.active || o.team === a.team || o.keeper && k.def.fool![1] !== 'F' || o.down || o.duel || (o.team === 0 && o.id === w.controlled)) continue; const d = w.dist(a, o), at = Math.abs(angDiff(Math.atan2(o.x - a.x, o.z - a.z), k.dir)); if (d < 0.85 || d > 3.6 || at > 1.3) continue;
+    if (!o.active || o.team === a.team || o.keeper && k.def.fool![1] !== 'F' || o.down || o.duel || w.seats.some((s) => s.id === o.id)) continue; const d = w.dist(a, o), at = Math.abs(angDiff(Math.atan2(o.x - a.x, o.z - a.z), k.dir)); if (d < 0.85 || d > 3.6 || at > 1.3) continue;
     const p = clamp01(0.5 + 0.07 * k.def.stars + 0.2 * smooth(1.0, 1.9, d) * (1 - smooth(2.7, 3.6, d)) + (a.skill.control - 80) * 0.008 - o.wise * 0.22 - (o.keeper ? 0.35 : 0)); o.wise = Math.min(3, o.wise + 1); if (w.rand() > p) continue;
     const s = k.def.fool![1], side = (s === 'R' ? 1 : s === 'L' ? -1 : 0) * k.side; o.bait = { t: 0.36 + 0.14 * w.rand(), x: side ? -Math.cos(k.dir) * side : 0, z: side ? Math.sin(k.dir) * side : 0 }; w.events.push({ type: 'fooled', by: a.id, who: o.id });
   }
