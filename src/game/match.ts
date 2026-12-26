@@ -89,6 +89,7 @@ export class Match extends Base implements Session {
     for (const c of this.book.splice(0)) { const a = w.actors[c.id]!; if (!a.active) continue; const n = (this.cautions.get(a.id) ?? 0) + 1, red = c.card === 2 || n > 1; this.cautions.set(a.id, n); const S = this.stats[a.team]; this.lost += 6; this.wait = Math.max(this.wait, 2.6); if (!red || n > 1) S.yellow++; if (red) S.red++; this.story.push({ min: this.time, team: a.team, kind: red ? 'red' : 'yellow', name: a.name }); this.banner = { text: a.name, sub: red ? (c.card === 2 ? 'Red card' : 'Second yellow, sent off') : 'Yellow card', tone: red ? 'red' : 'yellow' };
       if (red) { a.active = false; if (w.controlled === a.id) { const m = w.nearest(0, a); if (m) w.take(m.id); } this.reshape(w, a.team, this.sides[a.team].formation); if (this.plan?.taker === a.id) this.plan.taker = w.nearest(a.team, this.plan)!.id; } }
   }
+  /** who the next restart belongs to */ get nextTeam(): 0 | 1 { return this.plan?.team ?? 0; }
   booked(id: number): number { return this.cautions.get(id) ?? 0; }
   private best(w: World, t: 0 | 1, f: (a: Actor) => number): Actor { return this.men(w, t).reduce((p, q) => (f(q) > f(p) ? q : p)); }
   private kickoff(w: World, team: 0 | 1): void { const k = this.best(w, team, (a) => FORMATIONS[this.sides[team].formation]![a.slot]!.depth - Math.abs(FORMATIONS[this.sides[team].formation]![a.slot]!.side)); this.plan = { kind: 'kickoff', team, x: 0, z: 0, taker: k.id }; this.arrange(w, this.plan); this.restart(w, true); }
@@ -133,7 +134,7 @@ export class Match extends Base implements Session {
   // ---------- every step ----------
   step(w: World, dt: number, ev: WorldEvent[]): void {
     if (this.phase === 'half' || this.phase === 'full') return; const live = this.phase === 'play';
-    if (live) { this.t += dt; if (w.set && (w.set.t > 4 || w.set.kind === 'penalty')) this.t -= dt; const h = w.owner !== null ? w.actors[w.owner]!.team : w.holder !== null ? w.actors[w.holder]!.team : w.lastTeam; this.stats[h].time += dt; const g = dt / (this.len * 2); for (const a of w.actors) if (a.active) { const s = Math.hypot(a.vx, a.vz) / JOG; a.fit = Math.max(0.35, a.fit - g * (a.keeper ? 0.05 : lerp(0.34, 0.16, clamp01((a.skill.stamina - 60) / 35)) * (0.5 + 0.9 * s))); } }
+    if (live) { this.t += dt; if (w.set && (w.set.t > 4 || w.set.kind === 'penalty' || w.set.kind === 'kickoff')) this.t -= dt; const h = w.owner !== null ? w.actors[w.owner]!.team : w.holder !== null ? w.actors[w.holder]!.team : w.lastTeam; this.stats[h].time += dt; const g = dt / (this.len * 2); for (const a of w.actors) if (a.active) { const s = Math.hypot(a.vx, a.vz) / JOG; a.fit = Math.max(0.35, a.fit - g * (a.keeper ? 0.05 : lerp(0.34, 0.16, clamp01((a.skill.stamina - 60) / 35)) * (0.5 + 0.9 * s))); } }
     if (live) for (const e of ev) {
       if (e.type === 'touch') { const a = w.actors[e.by]!; if (e.kind === 'tip') { this.target(); this.stats[a.team].saves++; } if (this.touchBy(w, a)) break; }
       else if (e.type === 'save') { const a = w.actors[e.by]!, s = this.shotBy; if (s && s.team !== a.team && w.lastKick?.shot) { if (!this.counted) { this.stats[a.team].saves++; this.target(); this.notes.push({ text: e.held ? 'Saved' : 'Parried' }); } } if (this.touchBy(w, a)) break; if (e.held) { this.shotBy = null; if (a.team === 0 && !w.robots) w.take(a.id, true); } }

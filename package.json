@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "assets": "python3 tools/build_body.py && python3 tools/build_motion.py"
+    "assets": "python3 tools/build_body.py && python3 tools/build_motion.py",
+    "bake": "vite build --ssr tools/bake.ts --outDir tools/.cache/bake --logLevel error && node tools/.cache/bake/bake.js aurora && node tools/.cache/bake/bake.js ironworks && node tools/.cache/bake/bake.js harbour"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
@@ -23,6 +24,7 @@
     "@fontsource/barlow-condensed": "^6.0.0",
     "n8ao": "^2.1.2",
     "postprocessing": "^6.39.6",
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "three-mesh-bvh": "^0.10.1"
   }
 }

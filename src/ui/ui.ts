@@ -1,6 +1,7 @@
 import { GLYPH, type Device, type Nav } from '../input/input';
 import type { Club } from '../game/clubs';
 import type { Gate } from '../game/courses';
+import { crest } from '../game/matchui';
 import type { TrickDef } from '../sim/tricks';
 
 export interface Item { label: string; note?: string; run?: () => void; value?: () => string; change?: (d: number) => void; icon?: HTMLCanvasElement; right?: string }
@@ -44,6 +45,17 @@ export class UI {
     if (n === 'up' || n === 'down') { if (c) this.select((this.idx + (n === 'down' ? 1 : c - 1)) % c); } else if (n === 'left' || n === 'right') { if (it?.change) { it.change(n === 'right' ? 1 : -1); this.tick(); this.vals(); } }
     else if (n === 'ok') { if (it?.change) { it.change(1); this.vals(); this.tick(); } else { this.okSound(); it?.run?.(); } } else if (n === 'back') { if (s.back) { this.tick(); s.back(); } }
   }
+  private cap = el('div', 'cap'); private rtag = el('div', 'rtag', '<i></i>Replay<b><s></s></b>'); private wipeEl = el('div', 'wipe', '<i></i><i></i><i></i><u></u>');
+  /** the picture belongs to the director: scoreboard furniture steps aside */
+  cinema(on: boolean): void { this.hud.classList.toggle('cine', on); if (!this.cap.parentNode) this.root.prepend(this.cap, this.rtag, this.wipeEl); }
+  caption(html: string, kind: string): void { this.hud.classList.toggle('lens', kind === 'view'); this.cap.className = `cap ${kind}${html ? ' on' : ''}`; if (html) this.cap.innerHTML = html; }
+  percent(t: string): void { const e = this.cap.querySelector('.pc'); if (e && e.textContent !== t) e.textContent = t; }
+  replayTag(on: boolean): void { this.rtag.classList.toggle('on', on); this.scrub(0); }
+  scrub(k: number): void { (this.rtag.querySelector('s') as HTMLElement).style.transform = `scaleX(${k.toFixed(3)})`; }
+  /** club colours sweep across to hide a cut */
+  wipe(c: Club): void { const w = this.wipeEl, q = w.children as HTMLCollectionOf<HTMLElement>; q[0]!.style.background = c.trim; q[1]!.style.background = c.second; q[2]!.style.background = c.shirt; (q[3] as HTMLElement).innerHTML = crest(c); w.classList.remove('on'); void w.offsetWidth; w.classList.add('on'); }
+  private busyEl = el('div', 'busy', '<i></i>Getting the ground ready');
+  busy(on: boolean): void { if (!this.busyEl.parentNode) this.root.append(this.busyEl); this.busyEl.classList.toggle('on', on); }
   radarOn(on: boolean): void { this.radar.style.display = on ? '' : 'none'; }
   setDevice(d: Device): void { this.device = d; this.keysRow(); this.hintRow(); }
   defending(on: boolean): void { if (on !== this.def) { this.def = on; this.hintRow(); } }

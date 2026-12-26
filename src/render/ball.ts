@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { arena } from './light';
 import { R, type Ball } from '../sim/ball';
 
 /** The match ball: 32 stitched panels drawn in the shader, spinning exactly as the physics says. */
@@ -16,7 +17,7 @@ export class BallView {
         vec3 o=normalize(vO);float a=0.,b=0.;${near(v, '1.026')}float pa=a;${near(f, '1.')}float pent=step(a-.0001,pa);float seam=smoothstep(.0,.012,a-b);float px=length(fwidth(o))*.5;seam=mix(seam,1.,clamp(px*9.,0.,1.));
         float ring=smoothstep(.985,.975,a)*(1.-pent);vec3 c=mix(vec3(.93,.94,.95),vec3(.035,.04,.06),pent);c=mix(c,uAcc,pent*smoothstep(.978,.986,pa)*.95);c*=mix(.94,1.,ring);c*=mix(.42,1.,seam);diffuseColor.rgb=c;`);
     };
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    arena(mat); this.mesh = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true;
   }
   accent(c: string): void { this.ua.value.set(c); }
   update(b: Ball, x: number, y: number, z: number, dt: number): void {

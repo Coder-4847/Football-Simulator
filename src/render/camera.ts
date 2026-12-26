@@ -11,11 +11,12 @@ export class CameraRig {
   /** eleven a side needs more grass in shot */ wide = 1; /** behind a dead ball, looking at goal */ behind: { x: number; z: number; yaw: number } | null = null; private wasBehind = false;
   constructor(private cam: THREE.PerspectiveCamera) {}
   set(id: CamId): void { if (id !== this.id) { this.id = id; this.snap = true; } }
+  /** somebody else is holding the camera; true when they moved it */ shot: ((c: THREE.PerspectiveCamera, dt: number) => boolean) | null = null;
   cut(): void { this.snap = true; }
   /** direction that "up" on the stick means, as a world angle */
   get stickYaw(): number { if (this.behind) return this.behind.yaw; return this.id === 'end' ? Math.PI / 2 : this.id === 'pro' ? this.yaw : Math.PI; }
   update(p: CamTarget, dt: number): void {
-    this.t += dt; if (!!this.behind !== this.wasBehind) { this.wasBehind = !!this.behind; this.snap = true; }
+    if (this.shot?.(this.cam, dt)) { this.snap = true; return; } this.t += dt; if (!!this.behind !== this.wasBehind) { this.wasBehind = !!this.behind; this.snap = true; }
     if (this.behind) { const b = this.behind, s = Math.sin(b.yaw), c = Math.cos(b.yaw); this.cam.position.set(b.x - s * 7.4 + c * 0.5, 2.5, b.z - c * 7.4 - s * 0.5); if (Math.abs(this.cam.fov - 32) > 1e-3) { this.cam.fov = 32; this.cam.updateProjectionMatrix(); } this.look.set(b.x + s * 9, 1, b.z + c * 9); this.cam.lookAt(this.look); return; }
     const lead = this.id === 'hero' ? 0 : 0.55, fx = clamp(p.x + p.vx * lead, -52, 52), fz = clamp(p.z + p.vz * lead * 0.7, -34, 34), k = this.snap ? 1 : damp(0.28, dt);
     this.f.x += (fx - this.f.x) * k; this.f.z += (fz - this.f.z) * k; const h = this.height / 10, z = lerp(1.35, 0.65, this.zoom / 20), P = this.pos, L = this.look; let fov = 26;

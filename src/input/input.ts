@@ -1,6 +1,6 @@
 import { clamp } from '../core/math';
 export type Device = 'keyboard' | 'xbox' | 'playstation';
-export type Nav = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'pause' | 'camera' | 'restart' | 'prev' | 'next';
+export type Nav = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'pause' | 'camera' | 'restart' | 'prev' | 'next' | 'extra';
 export interface Stick { x: number; y: number }
 
 /** Radial deadzone with an outer lip, so slow walking and full tilt are both easy to hit. */
@@ -8,7 +8,7 @@ export function shapeStick(x: number, y: number, dead: number): Stick {
   const m = Math.hypot(x, y); if (m <= dead) return { x: 0, y: 0 };
   const k = clamp((m - dead) / (0.94 - dead), 0, 1) / m; return { x: x * k, y: y * k };
 }
-const NAVKEYS: Record<string, Nav> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Enter: 'ok', Space: 'ok', Escape: 'back', Backspace: 'back' };
+const NAVKEYS: Record<string, Nav> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Enter: 'ok', Space: 'ok', Escape: 'back', Backspace: 'back', KeyI: 'extra' };
 export class Input {
   device: Device = 'keyboard'; deadzone = 0.14; vibration = true;
   /** football buttons, already mapped from pad or keys */ pass = false; through = false; lob = false; shoot = false; finesse = false; mod = false; knock = false;
@@ -21,7 +21,7 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
       this.setDevice('keyboard'); const first = !this.keys.has(e.code); this.keys.add(e.code); if (first) this.onAny();
-      if (this.menu) { const n = NAVKEYS[e.code]; if (n && (first || !['ok', 'back'].includes(n))) this.onNav(n); }
+      if (this.menu) { const n = NAVKEYS[e.code]; if (n && (first || !['ok', 'back', 'extra'].includes(n))) this.onNav(n); }
       else if (first) { if (e.code === 'Escape' || e.code === 'KeyP') this.onNav('pause'); if (e.code === 'KeyV') this.onNav('camera'); if (e.code === 'KeyR') this.onNav('restart'); if (e.code === 'Comma') this.onNav('prev'); if (e.code === 'Period') this.onNav('next'); }
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code)); window.addEventListener('blur', () => this.keys.clear());
@@ -40,7 +40,7 @@ export class Input {
       if (this.device !== 'keyboard') { if (s.x || s.y || !l) { x = s.x; y = s.y; } lx = r.x; ly = r.y; sp = sp || !!b[7]; jk = jk || !!b[6]; B.pass ||= !!b[0]; B.shoot ||= !!b[1]; B.lob ||= !!b[2]; B.through ||= !!b[3]; B.mod ||= !!b[4]; B.finesse ||= !!b[5]; }
       const edge = (i: number): boolean => !!b[i] && !this.prev[i]; if (b.some((v, i) => v && !this.prev[i])) this.onAny();
       if (this.menu) {
-        if (edge(0)) this.onNav('ok'); if (edge(1)) this.onNav('back'); if (edge(9)) this.onNav('back');
+        if (edge(0)) this.onNav('ok'); if (edge(1)) this.onNav('back'); if (edge(9)) this.onNav('back'); if (edge(3)) this.onNav('extra');
         const n: Nav | null = b[12] || s.y > 0.6 ? 'up' : b[13] || s.y < -0.6 ? 'down' : b[14] || s.x < -0.6 ? 'left' : b[15] || s.x > 0.6 ? 'right' : null;
         if (n !== this.hold.n) { this.hold = { n, t: 0.38 }; if (n) this.onNav(n); } else if (n && (this.hold.t -= dt) <= 0) { this.hold.t = 0.11; this.onNav(n); }
       } else { if (edge(9)) this.onNav('pause'); if (edge(8)) this.onNav('camera'); if (edge(12)) this.onNav('restart'); if (edge(14)) this.onNav('prev'); if (edge(15)) this.onNav('next'); }

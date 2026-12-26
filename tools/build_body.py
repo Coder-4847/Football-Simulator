@@ -22,8 +22,20 @@ def target(n,w):
 target('caucasian-male-young',.55);target('african-male-young',.3);target('asian-male-young',.15)
 target('universal-male-young-averagemuscle-averageweight',.35);target('universal-male-young-maxmuscle-averageweight',.35);target('universal-male-young-averagemuscle-minweight',.3)
 target('male-young-averagemuscle-averageweight-idealproportions',.7)
+MORPHS=dict(african=[('african-male-young',.75),('caucasian-male-young',-.55),('asian-male-young',-.15)],asian=[('asian-male-young',.85),('caucasian-male-young',-.55),('african-male-young',-.3)],european=[('caucasian-male-young',.45),('african-male-young',-.3),('asian-male-young',-.15)],
+ round=[('head-round',.8)],oval=[('head-oval',.8)],square=[('head-square',.8)],long=[('head-rectangular',.8)],full=[('head-fat-incr',.55)],age=[('head-age-incr',.6)],nosewide=[('nose-scale-horiz-incr',.7),('nose-width1-incr',.5)],nosebig=[('nose-volume-incr',.55),('nose-scale-vert-incr',.45)],hump=[('nose-hump-incr',.8)],
+ lips=[('mouth-upperlip-volume-incr',.6),('mouth-lowerlip-volume-incr',.6)],mouth=[('mouth-scale-horiz-incr',.6)],chin=[('chin-prominent-incr',.6),('chin-height-incr',.4),('chin-width-incr',.5)],brow=[('eyebrows-trans-down',.5),('eyebrows-angle-down',.4),('forehead-trans-forward',.35)],cheek=[('l-cheek-bones-incr',.8),('r-cheek-bones-incr',.8)],neck=[('neck-scale-horiz-incr',.8)])
+def delta(l):
+    d=np.zeros_like(V)
+    for n,w in l:
+        for q in open(C+'tg/%s.target'%n):
+            if q[0]=='#' or not q.strip():continue
+            a=q.split();d[int(a[0])]+=w*np.array([float(x) for x in a[1:4]])
+    return d
+MD={k:delta(l) for k,l in MORPHS.items()}
 body=np.arange(13380);lo=V[body,1].min();s=HEIGHT/np.ptp(V[body,1])
 V=(V-[0,lo,0])*s
+MD={k:d*s for k,d in MD.items()}
 # ---------- skeleton ----------
 sk=json.load(open(C+'default.mhskel'));B=sk['bones'];J={k:V[v].mean(0) for k,v in sk['joints'].items()}
 head=lambda b:J[B[b]['head']];tail=lambda b:J[B[b]['tail']]
@@ -62,6 +74,8 @@ for sd in 'LR':
             acc[i]+=x*w[:,None];tot[i]+=w
     m=tot>1e-6;V[m]=V0[m]*(1-np.clip(tot[m],0,1))[:,None]+acc[m]*(np.clip(tot[m],0,1)/tot[m])[:,None]
 
+_t=np.clip((V[:,1]-(JP[3,1]-.015))/.07,0,1);_t=(_t*_t*(3-2*_t))*(np.abs(V[:,0])<.14)
+MD={k:d*_t[:,None] for k,d in MD.items()}
 # ---------- mesh helpers ----------
 def grab(groups,fmask=None):
     q=[f for g in groups for f in F[g]];key={};P=[];tri=[]
@@ -72,7 +86,7 @@ def grab(groups,fmask=None):
             ids.append(key[c])
         for k in range(1,len(ids)-1):tri.append((ids[0],ids[k],ids[k+1]))
     P=np.array(P);v=P[:,0]-1
-    return dict(p=V[v].copy(),w=W[v].copy(),uv=VT[np.maximum(P[:,1]-1,0)].copy(),t=np.array(tri),a=np.zeros((len(v),4)))
+    return dict(b=v,p=V[v].copy(),w=W[v].copy(),uv=VT[np.maximum(P[:,1]-1,0)].copy(),t=np.array(tri),a=np.zeros((len(v),4)))
 def clip(m,f):
     """keep the part of the mesh where f>=0, cutting triangles exactly"""
     X=np.hstack([m['p'],m['w'],m['uv'],m['a']]);X=[*X];f=list(f);cut={};T=[]
@@ -195,24 +209,49 @@ line=fr*zf+(1-zf)*(side*(1-zb)+back*zb);hair=ss(-.008,.012,y-line+.0025*n2)*(y>b
 stub=ss(.012,-.03,y-(mouth[1]+.012))*ss(mouth[1]-.075,mouth[1]-.05,y)*ss(faceZ-.09,faceZ-.05,z)*(ax<.075)
 stub=np.maximum(stub,ss(.030,.02,ax)*ss(.009,.003,np.abs(y-mouth[1]-.017))*(z>faceZ))
 lipd=((ax/.026)**2+((y-mouth[1])/.0095)**2);lips=ss(1.15,.75,lipd)*(z>faceZ-.005);stub*=(1-lips)
+brow0,hair0,stub0=brow*.9*(.8+.2*n1),hair*.95,np.clip(stub*(.86+.2*n1),0,1)
 red=.55*lips+.25*ss(.03,.0,np.hypot(ax-.036,y-(ey-.04)))*(z>faceZ-.03)+.3*ss(.017,.004,np.hypot(ax,y-(ey-.043)))*(z>faceZ)
 dark=.35*ss(.02,.008,np.hypot((ax-ex)*.7,(y-ey)*1.4))*(z>faceZ-.03)
 lum=.5+.030*n1+.035*n2+.05*n3-.14*dark-.1*lips
 hm=np.maximum(np.maximum(brow*.9*(.8+.2*n1),hair*.95),stub*(.24+.1*n1))
 img=np.stack([lum,red,np.clip(hm,0,1)],-1);img[~ok]=[.5,0,0]
 from PIL import Image
+img[...,2]=0
 Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8)).save('public/assets/skin.jpg',quality=88)
-# ---------- hair shell ----------
+m2=np.stack([brow0,hair0,stub0],-1);m2[~ok]=0;Image.fromarray((np.clip(m2,0,1)*255).astype(np.uint8)).resize((1024,1024),Image.LANCZOS).save('public/assets/hair.jpg',quality=90,subsampling=0)
+# ---------- hair shells: one mesh per style ----------
 hp=P;hz=hp[:,2];hy=hp[:,1];hx=np.abs(hp[:,0]);zf=ss(faceZ-.075,faceZ-.02,hz);zb=ss(faceZ-.13,faceZ-.17,hz)
-ln=(ey+.064-.012*ss(.02,.05,hx))*zf+(1-zf)*((ey+.03)*(1-zb)+(ey-.045)*zb)
-ha=dict(p=bod['p'],w=bod['w'],uv=bod['uv'],a=bod['a'].copy(),t=bod['t']);f=np.where(hy>ey-.07,hy-ln,-1);ears=(hx>.074)&(hy<ey+.03);f=np.where(ears,-1,f);ha['a'][:,3]=f
-ha=clip(ha,f);ha=weld(ha);ha=subdiv(ha);f=ha['a'][:,3];grow=ss(0,.045,f)*(.35+.65*ss(ey+.03,ey+.085,ha['p'][:,1]))
-ha=smooth(ha,1);n=normals(ha['p'],ha['t']);ha['p']+=n*(.001+.015*grow)[:,None]+np.array([0,.3,.25])*(.012*grow*ss(ey+.05,ey+.09,ha['p'][:,1]))[:,None]
-ha['a'][:,0]=np.clip(f/.02,0,1);ha['a'][:,1:3]=1;ha['uv']=np.c_[ha['p'][:,0]*8,ha['p'][:,2]*8+ha['p'][:,1]*4]
+ctr=np.array([0,ey+.035,faceZ-.085])
+def shell(side,back,front,thick,ears=True,relax=1,push=None):
+    ln=(ey+front-.012*ss(.02,.05,hx))*zf+(1-zf)*((ey+side)*(1-zb)+(ey+back)*zb)
+    m=dict(p=bod['p'],w=bod['w'],uv=bod['uv'],a=bod['a'].copy(),t=bod['t']);f=np.where(hy>ey-.12,hy-ln,-1);f=np.where(~arm,f,-1)
+    if ears:f=np.where((hx>.074)&(hy<ey+.03),-1,f)
+    else:f=np.where((hz>faceZ-.062)&(hy<ey+.045),-1,f)
+    m['a'][:,3]=f;m=clip(m,f);m=weld(m);m=subdiv(m);f=m['a'][:,3];m=smooth(m,relax);n=normals(m['p'],m['t']);m['p']=m['p']+n*(.001+thick(m['p'],f))[:,None]
+    if push is not None:m['p']=push(m['p'],f)
+    m['a'][:,0]=np.clip(f/.02,0,1);m['a'][:,1:3]=1;m['uv']=np.c_[m['p'][:,0]*8,m['p'][:,2]*8+m['p'][:,1]*4];return m
+up=lambda p:ss(ey+.05,ey+.09,p[:,1]);grow=lambda p,f:ss(0,.045,f)*(.35+.65*ss(ey+.03,ey+.085,p[:,1]))
+sweep=lambda k,z:(lambda p,f:p+np.array([0,k,z])*(ss(0,.045,f)*up(p))[:,None])
+def ball(m,c,r,w):
+    """a bun: a sphere that rides on the head"""
+    U,Vv=np.meshgrid(np.linspace(0,2*np.pi,17),np.linspace(0,np.pi,11));q=np.c_[(np.sin(Vv)*np.cos(U)).ravel(),np.cos(Vv).ravel(),(np.sin(Vv)*np.sin(U)).ravel()]*r+c;T=[]
+    for i in range(10):
+        for j in range(16):a=i*17+j;T+=[(a,a+1,a+17),(a+1,a+18,a+17)]
+    k=len(m['p']);W1=np.zeros((len(q),21));W1[:,4]=1;A=np.ones((len(q),4))
+    return dict(p=np.vstack([m['p'],q]),w=np.vstack([m['w'],W1]),uv=np.vstack([m['uv'],np.zeros((len(q),2))]),a=np.vstack([m['a'],A]),t=np.vstack([m['t'],np.array(T)[:,[0,2,1]]+k]))
+HAIR=dict(
+ short=shell(.03,-.045,.064,lambda p,f:.015*grow(p,f),push=sweep(.0036,.003)),
+ crop=shell(.05,.0,.066,lambda p,f:.0225*ss(0,.03,f)*ss(ey+.055,ey+.085,p[:,1]),push=sweep(.012,.001)),
+ medium=shell(.0,-.085,.052,lambda p,f:.021*ss(-.002,.035,f)*(.75+.25*up(p)),ears=False,relax=9,push=lambda p,f:p+np.array([0,.004,-.004])*(up(p))[:,None]),
+ afro=shell(.024,-.05,.062,lambda p,f:0*f,relax=2,push=lambda p,f:p+(p-ctr)/np.linalg.norm(p-ctr,axis=1,keepdims=True)*(.046*np.sqrt(np.clip(f/.05,0,1)))[:,None]),
+ bun=ball(shell(.022,-.05,.066,lambda p,f:.0065*ss(0,.03,f),relax=2),np.array([0,ey+.078,faceZ-.192]),.031,0))
 ey_=grab(['helper-l-eye','helper-r-eye']);c=np.where(ey_['p'][:,:1]>0,eyeL,eyeR);ey_['uv']=(ey_['p']-c)[:,:2]/.0145;ey_['a'][:,0]=(ey_['p'][:,2]>c[:,2])
+HT=cKDTree(V[:13380])
+for k in HAIR:
+    d,i=HT.query(HAIR[k]['p'],k=5);w=1/(d+.004);HAIR[k]['mix']=(i,w/w.sum(1,keepdims=True))
 # ---------- write ----------
 bod['uv'][:,1]=1-bod['uv'][:,1]
-parts=dict(skin=bod,eyes=ey_,hair=ha,shirt=sh,shorts=so,socks=sk_,boots=bo);buf=b'';hd=dict(joints=JN,parents=PAR,rest=JP.round(5).tolist(),parts={})
+parts=dict(skin=bod,eyes=ey_,**{'hair_'+k:m for k,m in HAIR.items()},shirt=sh,shorts=so,socks=sk_,boots=bo);buf=b'';hd=dict(joints=JN,parents=PAR,rest=JP.round(5).tolist(),morphs=list(MORPHS),parts={})
 def put(a):
     global buf
     o=len(buf);buf+=a.tobytes();buf+=b'\0'*(-len(buf)%4);return o
@@ -221,6 +260,12 @@ for k,m in parts.items():
     if k in('shirt','shorts','socks','boots'):m['uv']=np.c_[m['p'][:,0],m['p'][:,1]]
     u,inv=np.unique(m['t'],return_inverse=True);w=m['w'][u];i=np.argsort(-w,1)[:,:4];w=np.take_along_axis(w,i,1);w/=w.sum(1,keepdims=True)
     hd['parts'][k]=dict(n=len(u),t=len(m['t']),pos=put(m['p'][u].astype('<f4')),nor=put(n[u].astype('<f4')),uv=put(m['uv'][u].astype('<f4')),si=put(i.astype('<u1')),sw=put(w.astype('<f4')),aux=put((np.clip(m['a'][u],0,1)*255).astype('<u1')),idx=put(inv.reshape(-1).astype('<u4')))
+    if k=='skin' or k=='eyes' or k.startswith('hair_'):
+        D=[(MD[q][m['b']] if 'b' in m else (MD[q][m['mix'][0]]*m['mix'][1][...,None]).sum(1)) for q in MORPHS]
+        NN=[]
+        for d in D:q=dict(m);q['p']=m['p']+d;NN.append(posnormals(q)-n)
+        D=np.array(D)[:,u];NN=np.array(NN)[:,u];hv=np.where(np.abs(D).max((0,2))>2e-5)[0];mx=float(np.abs(D).max());NN=np.clip(NN[:,hv],-1,1)
+        hd['parts'][k].update(mn=len(hv),mscale=mx/32767,mi=put(hv.astype('<u2')),mp=put(np.round(D[:,hv]/mx*32767).astype('<i2')),md=put(np.round(NN*127).astype('i1')))
     print(k,len(u),len(m['t']),m['p'][u].min(0).round(2),m['p'][u].max(0).round(2))
 h=json.dumps(hd,separators=(',',':')).encode();h+=b' '*(-len(h)%4)
 open('public/assets/player.bin','wb').write(struct.pack('<I',len(h))+h+buf)

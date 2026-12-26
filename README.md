@@ -2,7 +2,7 @@
 
 A 3D football game for the browser, built for a controller. It is being rebuilt from scratch in six stages; see [PLAN.md](PLAN.md).
 
-**Stages 1 to 4 are done:** full 11 v 11 matches against the computer, on top of players who move properly, a real ball, passing, shooting, 24 skill moves, tackling, goalkeepers and celebrations.
+**Stages 1 to 5 are done:** full 11 v 11 matches against the computer in three stadiums, by day, dusk, night or rain, with 20 clubs, crowds, goal replays, cut-scenes and a path-traced photo mode.
 
 ## Play
 
@@ -44,6 +44,24 @@ Difficulty changes how fast and how well opponents think. It never makes them ru
 
 **Modes:** 11 v 11, 1 v 1 and 3 v 3 on a small pitch, skill school, attack v defence (choose team-mates, defenders and keeper), free training, and six skill games with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
 
+**Stadiums and light:** choose the ground, time of day, weather and your strip before a match. Rain changes the look only, not how the ball rolls.
+
+**Replays:** goals replay by themselves; press pass to skip any replay or cut-scene. Pause, then Instant replay, shows the last few seconds from six cameras at any speed. Both can be turned off in Settings.
+
+**Photo mode:** open it from the pause menu, or with I / Y / △ in the replay viewer.
+
+| Photo mode | Keyboard and mouse | Xbox | PlayStation |
+|---|---|---|---|
+| Move | W A S D | LS | L stick |
+| Look | Arrow keys, or drag | RS | R stick |
+| Down / up | C / Shift | LT / RT | L2 / R2 |
+| Zoom out / in | Q / E, or wheel | LB / RB | L1 / R1 |
+| Background blur | , and . | D-pad left and right | D-pad left and right |
+| Take the photo, then save it | J | A | ✕ |
+| Back | Esc | Menu | Options |
+
+The picture starts grainy and clears as light is traced. You can save it at any point.
+
 ## Run it
 
 ```bash
@@ -51,7 +69,7 @@ npm install
 npm run dev
 ```
 
-`npm test` checks movement, ball, assist limits, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches and animation quality without graphics. `npm run build` makes the production build.
+`npm test` checks kits, stadium data, replays, movement, ball, assist limits, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches and animation quality without graphics. `npm run build` makes the production build.
 
 ## How it works
 
@@ -59,9 +77,9 @@ npm run dev
 |---|---|
 | `src/sim` | Movement, ball, kicks and AI at 120 Hz. Humans and AI use the same controller input. |
 | `src/anim` | Motion matching over 276 movement clips, plus 225 kicks, skills, tackles, falls, saves, throws and celebrations timed to the ball, all mirrored; smooth transitions, foot locking |
-| `src/render` | Players, ball, kits, pitch, stadium, lighting, cameras |
-| `src/game`, `src/ui`, `src/input` | Modes, drills, menus, HUD, controller and keyboard |
-| `tools` | Python pipeline that builds the player and animation data |
+| `src/render` | Players, ball, kits, pitch, stadiums, crowd, weather, lighting, cameras, and the path tracer behind photo mode |
+| `src/game`, `src/ui`, `src/input` | Clubs, modes, drills, replays, cut-scenes, menus, HUD, controller and keyboard |
+| `tools` | Builds the player and animation data, and path traces the light in each stadium (`npm run bake`, needed only after changing `src/render/arena.ts`) |
 
 To rebuild the assets: `pip install numpy scipy pillow`, `tools/fetch.sh`, then `npm run assets`.
 
@@ -69,7 +87,7 @@ To rebuild the assets: `pip install numpy scipy pillow`, `tools/fetch.sh`, then 
 
 - **Motion capture:** The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. BVH conversion by Bruce Hahne.
 - **Player body:** [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh and targets, CC0.
-- **Sky:** Kloofendal 48d Partly Cloudy (Pure Sky), [Poly Haven](https://polyhaven.com), CC0.
-- **Libraries:** three.js (MIT), postprocessing (Zlib), n8ao (CC0). Fonts: Barlow and Barlow Condensed (OFL).
+- **Skies:** Kloofendal 48d Partly Cloudy, Belfast Sunset, Overcast Soil and Qwantani Night (all Pure Sky versions), [Poly Haven](https://polyhaven.com), CC0.
+- **Libraries:** three.js and three-mesh-bvh (MIT), postprocessing (Zlib), n8ao (CC0). Fonts: Barlow and Barlow Condensed (OFL).
 
 All clubs, crests, sponsors and players are invented.

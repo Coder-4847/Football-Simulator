@@ -1,0 +1,15 @@
+import * as THREE from 'three';
+import { LU } from './light';
+/** Rain: streaks in a box that travels with the camera, and small splashes where the action is. */
+export class Rain {
+  readonly group = new THREE.Group(); private c = { value: new THREE.Vector3() }; private f = { value: new THREE.Vector3() }; private mesh: THREE.Mesh | null = null; private pops: THREE.Mesh | null = null;
+  constructor() { this.group.visible = false; }
+  setCount(n: number): void {
+    for (const m of [this.mesh, this.pops]) if (m) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+    const inst = (k: number, base: THREE.BufferGeometry): THREE.InstancedBufferGeometry => { const g = new THREE.InstancedBufferGeometry(), a = new Float32Array(k * 4); for (let i = 0; i < a.length; i++) a[i] = Math.random(); g.index = base.index; g.setAttribute('position', base.attributes.position!); g.setAttribute('iR', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = k; return g; }, U = { uTime: LU.uTime, uAmb: LU.uAmb, uFloodE: LU.uFloodE, uC: this.c, uF: this.f };
+    this.mesh = new THREE.Mesh(inst(n, new THREE.PlaneGeometry(1, 1)), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: U, vertexShader: /* glsl */`attribute vec4 iR;uniform float uTime;uniform vec3 uC;varying float vA;void main(){vec3 B=vec3(56.,26.,56.);vec3 v=normalize(vec3(.10+.05*sin(iR.w*6.),-1.,.04));vec3 p=iR.xyz*B+v*uTime*(17.+5.*iR.w);p=mod(p-uC+B*.5,B)-B*.5+uC;vec4 m=viewMatrix*vec4(p,1.);vec3 d=mat3(viewMatrix)*v;vec2 s=normalize(vec2(-d.y,d.x)+1e-5);float z=-m.z;m.xyz+=d*position.y*(.38+.3*iR.w)+vec3(s,0.)*position.x*max(.006,z*.00042);vA=smoothstep(1.,5.,z)*(1.-abs(position.y)*1.2)*step(.0,p.y);gl_Position=projectionMatrix*m;}`, fragmentShader: `uniform vec3 uAmb,uFloodE;varying float vA;void main(){gl_FragColor=vec4((uAmb+uFloodE)*.8,vA*.23);}` }));
+    this.pops = new THREE.Mesh(inst(Math.round(n / 4), new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0)), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: U, vertexShader: /* glsl */`attribute vec4 iR;uniform float uTime;uniform vec3 uF;varying float vT;varying vec2 vU;void main(){float t=uTime*2.6+iR.w*9.,c=floor(t);vT=fract(t);vec2 q=fract(iR.xy+vec2(sin(c*12.98+iR.z*40.),cos(c*7.23+iR.z*70.))*.5)*56.-28.+uF.xz;vU=position.xy*2.;vec4 m=viewMatrix*vec4(q.x,.01,q.y,1.);m.xy+=position.xy*vec2(.10,.075)*(.4+vT);gl_Position=projectionMatrix*m;}`, fragmentShader: `uniform vec3 uAmb,uFloodE;varying float vT;varying vec2 vU;void main(){float a=smoothstep(.5,.0,abs(length(vec2(vU.x,vU.y))-.75))*(1.-vT);gl_FragColor=vec4((uAmb+uFloodE)*.9,a*.3);}` }));
+    for (const m of [this.mesh, this.pops]) { m.frustumCulled = false; m.renderOrder = 5; this.group.add(m); }
+  }
+  update(cam: THREE.Camera, x: number, z: number): void { this.group.visible = LU.uWet.value > 0; if (!this.group.visible) return; cam.getWorldDirection(this.c.value).multiplyScalar(27).add(cam.position); this.f.value.set(x, 0, z); }
+}

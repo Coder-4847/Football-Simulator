@@ -1,11 +1,15 @@
 import * as THREE from 'three';
+import { arena, arenaAll, LIGHT_GLSL, LU } from './light';
 
-const NOISE2 = /* glsl */`
+export const NOISE2 = /* glsl */`
 float h2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float n2(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
 float fbm2(vec2 p){return n2(p)*.5+n2(p*2.03+7.)*.25+n2(p*4.1+3.)*.125+n2(p*8.3)*.0625;}`;
+/** which way the mower went: each stadium has its own pattern */
+export const MOW = /* glsl */`uniform float uMow;
+vec2 mow(vec2 p,float e){if(uMow<.5)return vec2(smoothstep(-e,e,sin(p.x/5.25*3.14159))*2.-1.,0.);if(uMow<1.5)return vec2(smoothstep(-e,e,sin(p.x/5.25*3.14159)),smoothstep(-e,e,sin(p.y/6.8*3.14159)))*2.-1.;return vec2(smoothstep(-e,e,sin(p.y/6.8*3.14159)),smoothstep(-e,e,sin((p.x+p.y)/7.4*3.14159))*.35)*1.4-.7;}`;
 /** Regulation markings as a distance field, so lines stay crisp from any camera. */
-const LINES = /* glsl */`
+export const LINES = /* glsl */`
 float seg(float a,float lo,float hi){return max(lo-a,a-hi);}
 float ln(float d,float w){float f=fwidth(d)*.75+.004;return 1.-smoothstep(w-f,w+f,abs(d));}
 uniform float uSmall;
@@ -29,36 +33,40 @@ float cov(vec2 p){if(uSmall>.5)return covS(p);
 
 export class Pitch {
   readonly group = new THREE.Group(); private blades: THREE.InstancedMesh | null = null; private bladeMat!: THREE.ShaderMaterial;
-  private uniforms = { uTime: { value: 0 }, uSmall: { value: 0 } }; private full = new THREE.Group(); private mini = new THREE.Group();
+  readonly uniforms = { uTime: { value: 0 }, uSmall: { value: 0 }, uMow: { value: 0 }, uWorn: { value: 0.5 } }; private full = new THREE.Group(); private mini = new THREE.Group();
   constructor() {
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
     mat.onBeforeCompile = (s): void => {
-      s.uniforms.uSmall = this.uniforms.uSmall; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW;${NOISE2}${LINES}float gGrass;`)
+      s.uniforms.uSmall = this.uniforms.uSmall; s.uniforms.uMow = this.uniforms.uMow; s.uniforms.uWorn = this.uniforms.uWorn; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW;uniform float uWorn;${NOISE2}${LINES}${MOW}float gGrass,gPud;`)
         .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
           vec2 p=vW.xz;float dist=length(vW-cameraPosition),px=max(fwidth(p.x),fwidth(p.y));
           // mown bands: grass bent toward or away from the viewer reflects differently
-          float bx=p.x/5.25,edge=.035;float band=smoothstep(-edge,edge,sin(bx*3.14159));
-          float bz=smoothstep(-edge,edge,sin(p.y/6.8*3.14159));
-          vec3 V=normalize(cameraPosition-vW);float lean=(band*2.-1.)*V.z*.55+(bz*2.-1.)*V.x*.35+(band*2.-1.)*.45+(bz*2.-1.)*.14;
+          vec2 mw=mow(p+.12*(n2(p*3.)-.5),.045);
+          vec3 V=normalize(cameraPosition-vW);float lean=mw.x*V.z*.55+mw.y*V.x*.35+mw.x*.45+mw.y*.14;
           float big=fbm2(p*.09),mid=fbm2(p*.9+11.),fine=n2(p*vec2(26.,38.))*.6+n2(p*vec2(90.,130.))*.4;
           float fd=1.-smoothstep(.012,.06,px);
           vec3 a=vec3(.052,.132,.022),b=vec3(.082,.180,.030);
           vec3 g=mix(a,b,clamp(.5+.36*lean+(big-.45)*.5+(mid-.45)*.35,0.,1.));
           g*=mix(1.,.62+.76*fine,.75*fd);g=mix(g,vec3(.17,.18,.055),smoothstep(.6,.95,mid)*.22);
           // goalmouths and centre get worn
-          vec2 q=abs(p);float wear=smoothstep(7.,0.,length((q-vec2(49.5,0.))*vec2(1.3,1.)))*.55+smoothstep(4.,0.,length(p))*.2;wear*=smoothstep(.35,.7,fbm2(p*1.7+5.));
-          g=mix(g,vec3(.17,.135,.07),wear*.6);
+          vec2 q=abs(p);float wear=smoothstep(7.,0.,length((q-vec2(49.5,0.))*vec2(1.3,1.)))*.75+smoothstep(4.,0.,length(p))*.3+smoothstep(2.2,0.,length(q-vec2(41.5,0.)))*.5+smoothstep(1.6,.0,abs(q.y-32.6))*smoothstep(46.,20.,q.x)*.45+smoothstep(26.,4.,length(p*vec2(.62,1.)))*.12;wear*=smoothstep(.3,.72,fbm2(p*1.7+5.))*(.35+1.3*uWorn);
+          g=mix(g,vec3(.15,.15,.052),smoothstep(.42,.75,fbm2(p*.21+31.))*uWorn*.42);vec3 soil=mix(vec3(.17,.135,.07),vec3(.085,.062,.036),uWet);g=mix(g,soil,min(.85,wear*.7));
+          gPud=uWet*smoothstep(.55,.8,fbm2(p*.33+17.)+wear*.12)*smoothstep(.35,.6,n2(p*2.1));g*=1.-.26*uWet-.22*gPud;
           float outf=max(q.x-52.5,q.y-34.);float turf=smoothstep(4.4,4.45,max(q.x-52.5,q.y-34.));g=mix(g,vec3(.035,.09,.03)*(0.9+.2*fine),turf);
           float l=cov(p);float chalk=.80+.2*fine*fd;l*=mix(1.,smoothstep(.12,.5,fine+.35),fd*.55);
           g=mix(g,vec3(.80,.82,.78)*chalk,l*.94);gGrass=1.-l;
           diffuseColor.rgb=g;`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor=mix(roughnessFactor,.58-.2*gPud,uWet);`)
         .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
-          {float k=(1.-smoothstep(.01,.05,max(fwidth(vW.x),fwidth(vW.z))))*.5;vec2 e=vec2(n2(vW.xz*vec2(60.,85.))-.5,n2(vW.zx*vec2(60.,85.)+9.)-.5);normal=normalize(normal+mat3(viewMatrix)*vec3(e.x,0.,e.y)*k);}`);
+          {float k=(1.-.55*uWet)*(1.-.7*gPud)*(1.-smoothstep(.01,.05,max(fwidth(vW.x),fwidth(vW.z))))*.5;vec2 e=vec2(n2(vW.xz*vec2(60.,85.))-.5,n2(vW.zx*vec2(60.,85.)+9.)-.5);normal=normalize(normal+mat3(viewMatrix)*vec3(e.x,0.,e.y)*k);}`);
     };
-    const g = new THREE.PlaneGeometry(170, 130); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; this.group.add(m);
-    this.goals(this.full, 52.5, 7.32, 2.44, 2.1); this.goals(this.mini, 22, 5, 2.1, 1.4); this.flags(this.full, 52.5, 34); this.flags(this.mini, 22, 14.5); this.group.add(this.full, this.mini); this.small(false);
+    const g = new THREE.PlaneGeometry(170, 130); g.rotateX(-Math.PI / 2); arena(mat); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; this.group.add(m);
+    this.goals(this.full, 52.5, 7.32, 2.44, 2.1); this.goals(this.mini, 22, 5, 2.1, 1.4); this.flags(this.full, 52.5, 34); this.flags(this.mini, 22, 14.5); this.group.add(this.full, this.mini); arenaAll(this.full); arenaAll(this.mini); this.small(false);
   }
+  /** mowing pattern and how tired the grass is */
+  look(mow: number, worn: number): void { this.uniforms.uMow.value = mow; this.uniforms.uWorn.value = worn; }
   /** the small-sided pitch is chalked out in the middle of the big one */
   small(on: boolean): void { this.uniforms.uSmall.value = on ? 1 : 0; this.mini.visible = on; this.full.visible = !on; }
 
@@ -97,20 +105,20 @@ export class Pitch {
   setBlades(count: number): void {
     if (this.blades) { this.group.remove(this.blades); this.blades.geometry.dispose(); this.bladeMat.dispose(); this.blades = null; } if (!count) return;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.7, 0.5, 0, 0.7, 0.5, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
-    this.bladeMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...this.uniforms, uC: { value: new THREE.Vector2() }, uR: { value: 5.5 }, uFoot: { value: [new THREE.Vector2(), new THREE.Vector2()] }, uSun: { value: new THREE.Vector3() }, uL: { value: 1 } },
-      vertexShader: /* glsl */`${NOISE2}${LINES.replace(/fwidth\([a-z]+\)/g, '.01')}uniform vec2 uC;uniform float uR,uTime;uniform vec2 uFoot[2];varying vec3 vC;varying float vH;
+    this.bladeMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...this.uniforms, ...LU, uC: { value: new THREE.Vector2() }, uR: { value: 5.5 }, uFoot: { value: [new THREE.Vector2(), new THREE.Vector2()] }, },
+      vertexShader: /* glsl */`${NOISE2}${LINES.replace(/fwidth\([a-z]+\)/g, '.01')}${MOW}${LIGHT_GLSL}uniform vec3 uAmb,uSunE,uFloodE;uniform vec2 uC;uniform float uR,uTime;uniform vec2 uFoot[2];varying vec3 vC;varying float vH;
         void main(){vec2 s=instanceMatrix[3].xz;vec2 w=mod(s*uR*2.-uC+uR,uR*2.)-uR+uC;float d=length(w-uC)/uR;float k=h2(floor(w*200.)),k2=h2(floor(w*200.)+9.);float a=k*6.283;
-        float band=step(0.,sin(w.x/5.25*3.14159))*2.-1.,bz=step(0.,sin(w.y/6.8*3.14159))*2.-1.;
+        vec2 mw=mow(w,.045);float band=mw.x,bz=mw.y;
         float H=(.020+.016*k2)*smoothstep(1.,.75,d);float press=1.;for(int i=0;i<2;i++)press=min(press,smoothstep(.02,.12,length(w-uFoot[i])));H*=mix(.25,1.,press);
         float t=position.y;vec2 ln=vec2(bz*.3,band*.55)+vec2(cos(a),sin(a))*.55+vec2(sin(uTime*1.7+w.x*2.),cos(uTime*1.3+w.y*2.))*.06;
         vec3 p=vec3(w.x,0.,w.y)+vec3(cos(a),0.,sin(a))*position.x*.0021*(1.-t*.5)+vec3(ln.x*t*t,t,ln.y*t*t)*H;
         float c=cov(w);float big=fbm2(w*.09),mid=fbm2(w*.9+11.);vec3 V=normalize(cameraPosition-p);float lean=band*V.z*.55+bz*V.x*.35+band*.45+bz*.14;vec3 g=mix(vec3(.052,.132,.022),vec3(.082,.180,.030),clamp(.5+.36*lean+(big-.45)*.5+(mid-.45)*.35,0.,1.));g*=.75+.6*k;g=mix(g,vec3(.2,.2,.07),step(.93,k2)*.6);
-        vC=mix(g*mix(.55,1.5,t),vec3(.8,.82,.78),c*.9);vH=t;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-      fragmentShader: /* glsl */`uniform float uL;varying vec3 vC;varying float vH;void main(){gl_FragColor=vec4(vC*uL,1.);}` });
+        vC=mix(g*mix(.55,1.5,t),vec3(.8,.82,.78),c*.9)*(1.-.2*uWet)*(uAmb*arenaSky(p)+uSunE*uSunW.y*arenaSun(p)*uHasSun+uFloodE)*1.7;vH=t;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      fragmentShader: /* glsl */`varying vec3 vC;varying float vH;void main(){gl_FragColor=vec4(vC,1.);}` });
     const m = new THREE.InstancedMesh(g, this.bladeMat, count), M = new THREE.Matrix4(); for (let i = 0; i < count; i++) { M.setPosition(Math.random(), 0, Math.random()); m.setMatrixAt(i, M); } m.frustumCulled = false; this.blades = m; this.group.add(m);
   }
-  update(dt: number, x: number, z: number, feet: Float32Array, light: number, close: boolean): void {
+  update(dt: number, x: number, z: number, feet: Float32Array, close: boolean): void {
     this.stepNet(dt);
-    this.uniforms.uTime.value += dt; if (!this.blades) return; this.blades.visible = close; const u = this.bladeMat.uniforms; u.uC!.value.set(x, z); u.uFoot!.value[0].set(feet[0]!, feet[1]!); u.uFoot!.value[1].set(feet[2]!, feet[3]!); u.uL!.value = light;
+    this.uniforms.uTime.value += dt; if (!this.blades) return; this.blades.visible = close; const u = this.bladeMat.uniforms; u.uC!.value.set(x, z); u.uFoot!.value[0].set(feet[0]!, feet[1]!); u.uFoot!.value[1].set(feet[2]!, feet[3]!);
   }
 }

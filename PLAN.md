@@ -133,7 +133,7 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 
 **Measured** over 200 computer matches at Professional, two six-minute halves counted as 90 minutes on the match clock: 77.7% of passes completed, 8.8 shots per team, 3.09 goals per match, 2 fouls per team, and the ball never still for more than 5.5 seconds in play. Clearances are not counted as passes. Professional against the other four levels, seven matches each: Amateur 4.1–0.1, Semi-pro 2.4–1.4, World class 0.9–1.9, Legendary 0.4–3.6.
 
-## Stage 5: Make it look real
+## Stage 5: Make it look real (done)
 
 - Three stadiums with crowds, ad boards, dugouts and tunnels.
 - Day, dusk, night and rain, with the lighting described above.
@@ -145,6 +145,10 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 **You can play:** the same match, now looking like a broadcast.
 
 **Must pass:** side-by-side screenshot review from the match camera; quality presets from Low to Ultra; first download under 40 MB.
+
+**Measured:** the first download is 17.4 MB; the other stadiums' light and skies load when chosen. Screenshots were reviewed for all three stadiums by day, dusk, night and rain, at Low, Medium, High and Ultra, and beside Stage 4. In all 380 pairings the visitors' kit, the keepers' kits and the referee's kit stay distinct. The game itself takes about 1 ms of processor time per frame, before drawing.
+
+**Good to know:** rain is visual only. The three stadiums are light baked for day and dusk; the crowd are flat pictures that turn to face the camera, so they look simple in close-ups. The referee and assistants follow play but do not get in the way of it. **Not checked yet:** a physical controller, and frame rate and photo time on a real graphics card. Crowd sound comes in Stage 6.
 
 ## Stage 6: Finish, polish and ship
 
@@ -177,4 +181,4 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 | [CMU motion capture](https://mocap.cs.cmu.edu/) ([BVH copy](https://github.com/una-dinosauria/cmu-mocap)) | No restrictions on use | Downloaded and checked: boot speed in the kicks peaks around 10–12 m/s |
 | [MakeHuman](https://github.com/makehumancommunity/makehuman) assets | CC0 | Base mesh downloaded and checked |
 | [Quaternius animations](https://quaternius.com/packs/universalanimationlibrary.html) | CC0 | Both free packs downloaded and checked: 89 clips, about 15 useful for football |
-| [Poly Haven](https://polyhaven.com) (textures, skies) | CC0 | Download checked |
+| [Poly Haven](https://polyhaven.com) (four skies) | CC0 | In the game |
