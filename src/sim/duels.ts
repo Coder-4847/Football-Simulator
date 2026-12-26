@@ -10,7 +10,7 @@ export interface Duel { kind: 'stand' | 'slide'; act: Act; dir: number; t: numbe
 export interface Down { t: number; up: number; end: number; front: boolean; rising: boolean }
 export interface Toss { kind: 'throw' | 'bowl' | 'punt' | 'throwin'; act: Act; to: number | null; dir: number; dist: number }
 
-export const canDuel = (w: World, a: Actor): boolean => !a.duel && !a.down && !a.kick && !a.trick && !a.toss && a.stun <= 0 && !a.keeper && !w.dead && w.holder === null && a.bait === null;
+export const canDuel = (w: World, a: Actor): boolean => !a.duel && !a.down && !a.kick && !a.trick && !a.toss && a.stun <= 0 && !a.keeper && !w.dead && !w.set && w.holder === null && a.bait === null;
 /** time constant of getting up to lunging speed (half in 45 ms) */ const LAG = 0.045 / Math.LN2;
 /** where to put a boot: the ball if it can be reached, else straight ahead */
 export function startDuel(w: World, a: Actor, kind: Duel['kind'], err = 0): void {
@@ -28,13 +28,15 @@ export function duelStep(w: World, a: Actor, dt: number): void {
   a.vx += (Math.sin(d.dir) * v - a.vx) * k; a.vz += (Math.cos(d.dir) * v - a.vz) * k; a.face += clamp(angDiff(d.dir, a.face), -9 * dt, 9 * dt); a.x += a.vx * dt; a.z += a.vz * dt; a.move = noInput();
   // the boot follows a small change of plan, not a big one
   if (d.t < d.T - 0.06) { const [x, , z] = w.at(d.T - d.t), dx = x - d.act.x, dz = z - d.act.z, l = Math.hypot(dx, dz), m = 1.3 * dt; if (l < 0.5 && l > 1e-3) { d.act.x += (dx / l) * Math.min(l, m); d.act.z += (dz / l) * Math.min(l, m); } }
-  const open = slide ? d.t >= d.T - 0.004 && d.t < d.T + 0.32 : d.t >= d.T && !d.done; if (open && !d.done) {
+  const open = w.set ? false : slide ? d.t >= d.T - 0.004 && d.t < d.T + 0.32 : d.t >= d.T && !d.done; if (open && !d.done) {
     const reach = slide ? 1 : 0, fx = slide ? a.x + Math.sin(d.dir) * reach : d.act.x, fz = slide ? a.z + Math.cos(d.dir) * reach : d.act.z, sx = slide ? a.x : fx, sz = slide ? a.z : fz, near = seg(sx, sz, fx, fz, b.x, b.z); const o = w.owner !== null ? w.actors[w.owner]! : null, foe = o && o.team !== a.team ? o : null;
     const man = slide ? w.actors.find((q) => q.active && q.team !== a.team && !q.down && !q.keeper && seg(sx, sz, fx, fz, q.x, q.z) < 0.34) : foe && Math.hypot(fx - foe.x, fz - foe.z) < 0.3 ? foe : undefined, shield = !!foe && w.dist(foe, a) < w.dist(b, a) - 0.12 && near > 0.12;
     // a slide that goes through the back of the man to get there is a foul, ball or no ball
     const along = (x: number, z: number): number => (x - a.x) * Math.sin(d.dir) + (z - a.z) * Math.cos(d.dir), through = slide && !!man && Math.abs(angDiff(d.dir, man.face)) < 1 && along(man.x, man.z) < along(b.x, b.z) - 0.2, steady = !!man && man.stun < 0.2;
-    if (!through && near < (slide ? 0.36 : 0.33) && b.y < 0.55 && !(shield && !slide) && w.holder === null) { d.ball = d.done = true; win(w, a, d, foe); if (slide && man && steady && w.rand() < 0.6) tumble(w, man, d.dir); }
-    else if (man && (slide || shield)) { d.done = true; hitMan(w, a, man, d); }
+    if (!through && near < (slide ? 0.36 : 0.33) && b.y < 0.55 && !(shield && !slide) && w.holder === null && !(w.big && !slide && foe && w.rand() < (Math.abs(angDiff(d.dir, foe.face)) < 1 ? 0.34 : 0.07) && (hitMan(w, a, foe, d), (d.done = true)))) { d.ball = d.done = true; win(w, a, d, foe); if (slide && man && steady && w.rand() < 0.6) tumble(w, man, d.dir); }
+    else if (!d.done && man && (slide || shield)) { d.done = true; hitMan(w, a, man, d); }
+    // a leg left hanging: eleven a side has a referee for that
+    else if (!slide && w.big && !d.done) { const f = foe ?? w.actors.find((q) => q.active && q.team !== a.team && !q.down && !q.keeper && w.dist(q, b) < 1.2); if (f && Math.hypot(d.act.x - f.x, d.act.z - f.z) < 0.62 && w.rand() < 0.45) { d.done = true; hitMan(w, a, f, d); } }
     if (!slide) { d.done = true; if (!d.ball) a.stun = Math.max(a.stun, 0.55); }
   }
   if (d.t > d.T + (slide ? 0.62 : 0.24)) { a.duel = null; if (slide) { a.down = { t: 0, up: 0, end: 0.72, front: false, rising: false }; } }
@@ -45,7 +47,7 @@ function win(w: World, a: Actor, d: Duel, foe: Actor | null): void {
   if (foe) { rob(foe); foe.stun = 0.3; foe.off = 0.55; } w.owner = keep ? a.id : null; w.lastTeam = a.team; w.receiver = null; w.lastKick = null; a.off = keep ? 0.12 : slide ? 0.9 : 0.25; a.last = w.time; w.events.push({ type: 'tackle', by: a.id, from: foe?.id ?? -1 }); if (keep && a.team === 0) w.take(a.id); if (foe && !foe.down && !slide && w.rand() < 0.45) stagger(w, foe, d.dir);
 }
 function hitMan(w: World, a: Actor, o: Actor, d: Duel): void {
-  const run = Math.hypot(o.vx, o.vz), had = w.owner === o.id || w.dist(o, w.ball) < 1.6; if (d.kind === 'slide' || run > 3 || w.rand() < 0.3) tumble(w, o, d.dir); else stagger(w, o, d.dir); a.stun = Math.max(a.stun, 0.5); if (w.owner === o.id) w.owner = null; if (had || d.kind === 'slide') w.events.push({ type: 'foul', by: a.id, on: o.id, x: o.x, z: o.z });
+  const run = Math.hypot(o.vx, o.vz), had = w.owner === o.id || w.dist(o, w.ball) < 1.6; if (d.kind === 'slide' || run > 3 || w.rand() < 0.3) tumble(w, o, d.dir); else stagger(w, o, d.dir); a.stun = Math.max(a.stun, 0.5); if (w.owner === o.id) w.owner = null; if (had || d.kind === 'slide') w.events.push({ type: 'foul', by: a.id, on: o.id, x: o.x, z: o.z, slide: d.kind === 'slide', back: Math.abs(angDiff(d.dir, o.face)) < 1 });
 }
 /** everything a player was about to do is off */
 export function rob(o: Actor): void { endTrick(o); o.plan = null; o.kick = null; o.charge = o.order = null; o.duel = null; o.toss = null; if (o.tap && o.tap.t > 0) o.tap = null; }
@@ -75,7 +77,7 @@ export function tossStep(w: World, a: Actor, dt: number): void {
   const s = Math.sin(a.face), c = Math.cos(a.face), lat = a.strong ? -1 : 1; if (q.kind === 'punt') { T.x = a.x + s * 0.62 + c * 0.17 * lat; T.z = a.z + c * 0.62 - s * 0.17 * lat; T.y = 0.5; } if (T.t > 0) return;
   const b = w.ball, h = q.kind === 'throw' ? [0.3, 1.95, 0.35] : q.kind === 'bowl' ? [0.28, 0.45, 0.45] : q.kind === 'throwin' ? [0, 2.05, 0.3] : [0.17, 0.5, 0.62]; Object.assign(b, newBall(a.x + s * h[2]! + c * h[0]! * lat, a.z + c * h[2]! - s * h[0]! * lat)); b.y = h[1]!; const tx = a.x + Math.sin(q.dir) * q.dist, tz = a.z + Math.cos(q.dir) * q.dist, e = w.gauss() * 0.03;
   if (q.kind === 'bowl') { const v = Math.sqrt(4 * 4 + 2 * 0.95 * q.dist) * 1.06; rollBall(b, Math.sin(q.dir + e) * v, Math.cos(q.dir + e) * v); b.y = h[1]!; } else { const L = solveFlight(b, tx, q.kind === 'punt' ? 0.2 : 0.5, tz, { elev: q.kind === 'punt' ? 0.72 : q.kind === 'throwin' ? 0.42 : lerp(0.18, 0.5, clamp01(q.dist / 34)) }, () => [0, 0, 0]), k = 1 + w.gauss() * 0.04; kickBall(b, (L.vx * Math.cos(e) + L.vz * Math.sin(e)) * k, L.vy, (L.vz * Math.cos(e) - L.vx * Math.sin(e)) * k); }
-  w.holder = null; w.owner = null; w.lastTeam = a.team; w.receiver = q.to; w.lastKick = null; a.toss = null; a.off = 0.7; a.follow = 0.25; w.fresh(); w.events.push({ type: 'toss', by: a.id, kind: q.kind }); if (q.to !== null && a.team === 0) w.take(q.to);
+  w.set = null; w.holder = null; w.owner = null; w.lastTeam = a.team; w.receiver = q.to; w.lastKick = null; a.toss = null; a.off = 0.7; a.follow = 0.25; w.fresh(); w.events.push({ type: 'toss', by: a.id, kind: q.kind }); if (q.to !== null && a.team === 0) w.take(q.to);
 }
 /** picks a team-mate in space, further away counts less; null when nobody is free */
 export function freeMate(w: World, a: Actor, max = 40): { m: Actor; d: number; open: number } | null {

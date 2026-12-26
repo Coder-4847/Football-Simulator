@@ -117,7 +117,7 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 
 **Built by hand, not captured:** the skill moves, tackles and slides are planned footsteps and poses, because the free capture library has none. **Not checked yet:** a physical controller, and frame rate on a real graphics card.
 
-## Stage 4: Real 11v11 football
+## Stage 4: Real 11v11 football (done)
 
 - Team shape by formation: lines, width, pressing triggers and cover.
 - Off-ball runs: overlaps, third-man runs, checking to the ball, holding the offside line.
@@ -130,6 +130,8 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 **You can play:** a full match against the AI.
 
 **Must pass, averaged over 200 AI matches scaled to 90 minutes:** 75–88% pass completion, 8–18 shots per team, 2–3.5 goals per match, and no stuck play.
+
+**Measured** over 200 computer matches at Professional, two six-minute halves counted as 90 minutes on the match clock: 77.7% of passes completed, 8.8 shots per team, 3.09 goals per match, 2 fouls per team, and the ball never still for more than 5.5 seconds in play. Clearances are not counted as passes. Professional against the other four levels, seven matches each: Amateur 4.1–0.1, Semi-pro 2.4–1.4, World class 0.9–1.9, Legendary 0.4–3.6.
 
 ## Stage 5: Make it look real
 

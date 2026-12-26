@@ -2,7 +2,7 @@
 
 A 3D football game for the browser, built for a controller. It is being rebuilt from scratch in six stages; see [PLAN.md](PLAN.md).
 
-**Stages 1 to 3 are done:** players who move properly, a real ball, passing, shooting, 24 skill moves, tackling, goalkeepers, throw-ins, celebrations, and 1 v 1 and 3 v 3 games.
+**Stages 1 to 4 are done:** full 11 v 11 matches against the computer, on top of players who move properly, a real ball, passing, shooting, 24 skill moves, tackling, goalkeepers and celebrations.
 
 ## Play
 
@@ -29,6 +29,7 @@ A 3D football game for the browser, built for a controller. It is being rebuilt 
 | Second man press | hold E | hold RB | hold R1 |
 | Switch player | Q | LB | L1 |
 | Switch towards a player | Arrow keys | RS | R stick |
+| Mentality in a match | , and . | D-pad left and right | D-pad left and right |
 | Change camera | V | View | Create |
 | Restart | R | D-pad up | D-pad up |
 | Pause | Esc | Menu | Options |
@@ -37,7 +38,11 @@ Hold a kick button to fill the bar and let go to strike. Aim with the stick: ass
 
 Skill moves are read from the way your player faces: up is forward, right is to their right. Better players know more of them (one to five stars). The full list is under Controls, then All skill moves; Skill school teaches them one at a time, and `,` and `.` (or D-pad left and right) change the move. After a goal, press a kick button to pick a celebration.
 
-**Modes:** 1 v 1 and 3 v 3 on a small pitch, skill school, attack v defence (choose team-mates, defenders and keeper), free training, and six skill games with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
+**Matches:** choose either club, one of five formations, five difficulty levels and the length of a half. Offside, advantage, cards, corners, free kicks, penalties and five substitutions all apply. Change shape, mentality or players under Pause, then Team management. Free kicks near goal and penalties are taken from behind the ball: lean the stick towards a post, hold shoot for power. When you face a penalty, hold the stick the way the keeper should dive. When your keeper has the ball, pass throws it and lob kicks it long. Player switching can be automatic, only for balls in the air, or manual (Settings); the faint arrow shows who you would get.
+
+Difficulty changes how fast and how well opponents think. It never makes them run faster or kick harder.
+
+**Modes:** 11 v 11, 1 v 1 and 3 v 3 on a small pitch, skill school, attack v defence (choose team-mates, defenders and keeper), free training, and six skill games with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
 
 ## Run it
 
@@ -46,7 +51,7 @@ npm install
 npm run dev
 ```
 
-`npm test` checks movement, ball, assist limits, kick, tackle and skill contact, stick gestures, whole small-sided games and animation quality without graphics. `npm run build` makes the production build.
+`npm test` checks movement, ball, assist limits, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches and animation quality without graphics. `npm run build` makes the production build.
 
 ## How it works
 

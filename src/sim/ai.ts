@@ -8,7 +8,7 @@ import type { Actor, Button, World } from './world';
 /** Fills the same pad a person would hold. Decisions come at human intervals, not every frame. */
 export interface AiLevel { react: number; press: number; tackle: number }
 export const EASY: AiLevel = { react: 0.32, press: 2.6, tackle: 0.8 }, NORMAL: AiLevel = { react: 0.22, press: 2.1, tackle: 0.9 };
-const go = (a: Actor, x: number, z: number, sprint: boolean, face: number | null, slack = 0.5): void => {
+export const go = (a: Actor, x: number, z: number, sprint: boolean, face: number | null, slack = 0.5): void => {
   const dx = x - a.x, dz = z - a.z, d = Math.hypot(dx, dz), p = a.mood; if (d < slack) { p.mx = p.mz = 0; p.sprint = false; p.jockey = true; p.face = face; return; } const s = clamp(d / 2.2, 0.3, 1), near = d < 4 && !sprint && face !== null; p.mx = (dx / d) * s; p.mz = (dz / d) * s; p.sprint = sprint && d > 2; p.jockey = near; p.face = near ? face : null;
 };
 export function trainingAI(level: AiLevel, still = false) {
@@ -46,9 +46,9 @@ export function trainingAI(level: AiLevel, still = false) {
   };
 }
 /** team-mates run to the scorer, the others take it badly */
-function party(w: World, a: Actor): void { const s = w.actors[w.party!]!; if (a.id === s.id || a.show) return; if (a.team !== s.team) { if (!a.keeper && w.dist(a, s) < 14 && a.run !== -99) { a.run = -99; despair(w, a); } go(a, a.x, a.z, false, a.face); } else if (!a.keeper) go(a, s.x - Math.sin(s.face + a.id) * 1.3, s.z - Math.cos(s.face + a.id) * 1.3, w.dist(a, s) > 5, Math.atan2(s.x - a.x, s.z - a.z), 0.5); }
+export function party(w: World, a: Actor): void { const s = w.actors[w.party!]!; if (a.id === s.id || a.show) return; if (a.team !== s.team) { if (!a.keeper && w.dist(a, s) < 14 && a.run !== -99) { a.run = -99; despair(w, a); } go(a, a.x, a.z, false, a.face); } else if (!a.keeper) go(a, s.x - Math.sin(s.face + a.id) * 1.3, s.z - Math.cos(s.face + a.id) * 1.3, w.dist(a, s) > 5, Math.atan2(s.x - a.x, s.z - a.z), 0.5); }
 /** whether to go in for the ball now */
-function step(w: World, a: Actor, o: Actor, level: AiLevel): boolean {
+export function step(w: World, a: Actor, o: Actor, level: AiLevel): boolean {
   const b = w.ball, d = w.dist(a, b); if (!canDuel(w, a) || a.off > 0 || b.y > 0.6) return false; const loose = w.dist(o, b) > 1.05, goal = -w.attack(a.team) * GOAL.X, side = Math.abs(Math.abs(o.x - goal) - Math.abs(a.x - goal));
   if (d < 1.35 && w.rand() < (loose ? 0.5 : 0.07) * level.tackle * (o.trick ? 0.8 : 1)) { a.pad.mx = a.pad.mz = 0; startDuel(w, a, 'stand', w.gauss() * (1.7 - 0.4 * level.tackle)); return true; }
   // beaten and chasing: the last resort
@@ -56,7 +56,7 @@ function step(w: World, a: Actor, o: Actor, level: AiLevel): boolean {
 }
 export interface MatchLevel extends AiLevel { flair: number; aim: number; calm: number }
 export const RIVAL: MatchLevel = { react: 0.3, press: 1.9, tackle: 1.05, flair: 0.4, aim: 0.45, calm: 1 };
-const lane = (w: World, a: Actor, x: number, z: number, keeper = false): number => { const dx = x - a.x, dz = z - a.z, l = dx * dx + dz * dz; let m = 9; for (const o of w.actors) if (o.active && o.team !== a.team && !o.down && (keeper || !o.keeper)) { const t = clamp01(((o.x - a.x) * dx + (o.z - a.z) * dz) / l); m = Math.min(m, Math.hypot(a.x + dx * t - o.x, a.z + dz * t - o.z)); } return m; };
+export const lane = (w: World, a: Actor, x: number, z: number, keeper = false): number => { const dx = x - a.x, dz = z - a.z, l = dx * dx + dz * dz; let m = 9; for (const o of w.actors) if (o.active && o.team !== a.team && !o.down && (keeper || !o.keeper)) { const t = clamp01(((o.x - a.x) * dx + (o.z - a.z) * dz) / l); m = Math.min(m, Math.hypot(a.x + dx * t - o.x, a.z + dz * t - o.z)); } return m; };
 const hold = (a: Actor, b: Button, t: number, aim: number): void => { a.press = { b, t, aim }; };
 /** plays a small-sided game for everybody the person is not controlling */
 export function matchAI(level: MatchLevel) {
@@ -98,7 +98,7 @@ function support(w: World, a: Actor, mates: Actor[], dir: number): void {
   go(a, tx, tz, a.run > 0 || Math.hypot(tx - a.x, tz - a.z) > 7, Math.atan2(b.x - a.x, b.z - a.z), 0.8);
 }
 /** seconds a defender has been waiting on a man who will not move, past the time they are willing to; kick-offs get longer */
-function patience(w: World, a: Actor, slow: boolean): number { if (!slow) a.grip = 0; else if (!a.grip) a.grip = w.time; return slow ? Math.max(0, w.time - a.grip - (Math.hypot(w.ball.x, w.ball.z) < 0.8 ? 5 : 1.4)) : 0; }
+export function patience(w: World, a: Actor, slow: boolean): number { if (!slow) a.grip = 0; else if (!a.grip) a.grip = w.time; return slow ? Math.max(0, w.time - a.grip - (Math.hypot(w.ball.x, w.ball.z) < 0.8 ? 5 : 1.4)) : 0; }
 function defend(w: World, a: Actor, level: MatchLevel, o: Actor | null, near: Actor[], dir: number): void {
   const b = w.ball, own = -dir * GOAL.X, look = Math.atan2(b.x - a.x, b.z - a.z), auto = a.team === 1 ? near : near.filter((q) => q === a || q.id !== w.controlled), first = auto[0] === a && (a.team === 1 || a.id === w.controlled || w.user.finesse), t = o ?? b;
   if (first) {
@@ -110,15 +110,21 @@ function defend(w: World, a: Actor, level: MatchLevel, o: Actor | null, near: Ac
 }
 /** stands in front of you and never tackles: something to try skills on */
 export function passiveAI(w: World, a: Actor, _dt: number): void { const h = w.actors[0]!, b = w.ball, look = Math.atan2(b.x - a.x, b.z - a.z), f = angDiff(Math.atan2(a.x - h.x, a.z - h.z), h.face), d = w.dist(a, h), p = a.mood; Object.assign(a.pad, { pass: false, through: false, lob: false, shoot: false, flick: null, trick: null }); if (d > 7.5 || (Math.abs(f) > 1.7 && d > 2.2)) go(a, h.x + Math.sin(h.face) * 5, h.z + Math.cos(h.face) * 5, d > 9, look, 0.3); else { p.mx = p.mz = 0; p.jockey = true; p.sprint = false; p.face = look; } Object.assign(a.pad, p); }
-function keeper(w: World, a: Actor, dt: number, level: AiLevel): void {
+/** a shot is coming: see it, judge it, go. True while the keeper is busy with it. */
+export function readShot(w: World, a: Actor, dt: number, level: AiLevel): boolean {
   const own = -w.attack(a.team) * GOAL.X, b = w.ball, look = Math.atan2(b.x - a.x, b.z - a.z), inside = -Math.sign(own);
+  // is something on its way in?
+  const coming = w.owner === null && !w.dead && b.vx * inside < (w.big && w.lastKick?.shot ? -1.5 : -5); if (coming) {
+    a.seen += dt; if (!a.read) { const k = lerp(1.35, 0.8, clamp01((a.skill.keeping - 55) / 40)), g = w.rand() + w.rand() + w.rand() - 1.5; a.read = { delay: level.react * lerp(0.6, 1.5, w.rand()) * k, err: g * (w.big ? 0.55 : 0.85) * k, spring: lerp(0.84, 1.08, w.rand()) }; }
+    if (a.seen > a.read.delay) for (let t = 0; t < 1.6; t += 1 / 60) { const [x, y, z] = w.at(t); if ((x - a.x) * inside > 0.25) continue; if (Math.abs(z) > GOAL.HALF + 0.5 || y > GOAL.H + 0.35) break; const dz = Math.abs(z - a.z), k = 0.12 + dz * 0.2; if (t < k + 0.22) { w.save(a, z, y, Math.max(t, 0.14)); return true; } if (dz > 0.3) { go(a, a.x, z, false, look, 0.15); a.mood.jockey = true; a.mood.sprint = true; a.mood.face = look; return true; } break; }
+  } else { a.seen = 0; a.read = null; }
+  return false;
+}
+function keeper(w: World, a: Actor, dt: number, level: AiLevel): void {
+  const own = -w.attack(a.team) * GOAL.X, b = w.ball, look = Math.atan2(b.x - a.x, b.z - a.z);
   if (a.dive || a.stun > 0) { go(a, a.x, a.z, false, look); return; }
   if (w.holder === a.id) { a.grip += dt; go(a, a.x, a.z, false, Math.atan2(-own, 0)); if (w.flow && a.grip > 1.1) keeperRelease(w, a); return; } a.grip = 0;
-  // is something on its way in?
-  const coming = w.owner === null && !w.dead && b.vx * inside < -5; if (coming) {
-    a.seen += dt; if (!a.read) { const k = lerp(1.35, 0.8, clamp01((a.skill.keeping - 55) / 40)), g = w.rand() + w.rand() + w.rand() - 1.5; a.read = { delay: level.react * lerp(0.6, 1.5, w.rand()) * k, err: g * 0.85 * k, spring: lerp(0.84, 1.08, w.rand()) }; }
-    if (a.seen > a.read.delay) for (let t = 0; t < 1.6; t += 1 / 60) { const [x, y, z] = w.at(t); if ((x - a.x) * inside > 0.25) continue; if (Math.abs(z) > GOAL.HALF + 0.5 || y > GOAL.H + 0.35) break; const dz = Math.abs(z - a.z), k = 0.12 + dz * 0.2; if (t < k + 0.22) { w.save(a, z, y, Math.max(t, 0.14)); return; } if (dz > 0.3) { go(a, a.x, z, false, look, 0.15); a.mood.jockey = true; a.mood.sprint = true; a.mood.face = look; return; } break; }
-  } else { a.seen = 0; a.read = null; }
+  if (readShot(w, a, dt, level)) return;
   const o = w.owner !== null ? w.actors[w.owner]! : null, d = Math.hypot(b.x - own, b.z), one = o && o.team !== a.team && d < 15 && !w.actors.some((q) => q.active && q.team === a.team && q !== a && w.dist(q, { x: own, z: 0 }) < d - 1), loose = !o && !w.dead && w.owner === null && d < 14 && Math.hypot(b.vx, b.vz) < 9 && !(w.flow && w.lastKick && w.actors[w.lastKick.by]!.team === a.team && w.receiver !== null), i = loose ? w.intercept(a) : null, rival = i ? Math.min(...w.actors.filter((q) => q.active && q.team !== a.team).map((q) => w.intercept(q).t)) : 0;
   if (i && i.t < rival - 0.05) { go(a, i.x, i.z, true, look, 0.2); return; }
   // stand on the line from ball to goal, further out when the ball is closer

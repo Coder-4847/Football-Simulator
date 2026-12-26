@@ -19,7 +19,7 @@ export interface Kick { kind: KickKind; vx: number; vy: number; vz: number; wx: 
 const isAir = (k: PassKind): boolean => k === 'lob' || k === 'cross' || k === 'lobthrough';
 /** metres the player asked for with this much of the bar */
 export const askedDistance = (k: PassKind, p: number): number => (isAir(k) ? lerp(12, 58, clamp01(p)) : lerp(5, 46, Math.pow(clamp01(p), 1.15)));
-const arrive = (k: PassKind, d: number): number => (k === 'driven' ? 11 : k === 'through' ? 3.4 : 4.6 + Math.min(2.2, d * 0.07));
+export const arrive = (k: PassKind, d: number): number => (k === 'driven' ? 11.5 : k === 'through' ? 4 : 6.2 + Math.min(2.8, d * 0.09));
 const rollTime = (v0: number, d: number): number => d / Math.max(1, v0 * 0.78);
 
 /** picks who the player most likely means: nearest to the aim first, then nearest to the asked distance */
@@ -60,13 +60,13 @@ export function shotAim(b: { x: number; z: number }, stick: number | null, side:
 }
 export const shotSpeed = (kind: ShotKind, p: number, skill: number): number => { const s = lerp(0.88, 1.06, clamp01((skill - 40) / 55)), v = lerp(15.5, 30, Math.pow(clamp01(p), 0.75)); return s * (kind === 'finesse' ? v * 0.84 : kind === 'power' ? 27 + 8 * p : kind === 'low' ? v * 0.96 : kind === 'header' ? lerp(8, 16, p) : kind === 'volley' ? v * 0.95 : v); };
 export function shotHeight(kind: ShotKind, p: number, d: number): number { const far = clamp(d / 18, 0.55, 1.5); if (kind === 'low') return 0.18 + 0.25 * p; if (kind === 'power') return 0.5 + 1.1 * p; if (kind === 'header') return 0.4 + 1.9 * p; return 0.16 + 3.7 * Math.pow(clamp01(p), 1.9) * far; }
-export function solveShot(kind: ShotKind, b: Ball, stick: number | null, power: number, side: number, rule: { bend: number; close: number }, skill: number, manual = false): Kick {
+export function solveShot(kind: ShotKind, b: Ball, stick: number | null, power: number, side: number, rule: { bend: number; close: number }, skill: number, manual = false, pace = 1): Kick {
   const gx = side * GOAL.X, d = Math.hypot(gx - b.x, b.z), raw = manual && stick !== null ? stick : (shotAim(b, stick, side) ?? stick!), out: Kick = { kind, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, asked: raw, given: raw, target: null, tx: gx, tz: 0, time: 0 };
   const facing = Math.sin(raw) * side > 0.2; let dir = raw, y = shotHeight(kind, power, d), z = 0;
   if (facing) {
     const zAt = b.z + Math.cos(raw) * ((gx - b.x) / Math.sin(raw)), lim = GOAL.HALF - 0.38, ideal = Math.atan2(gx - b.x, clamp(zAt, -lim, lim) - b.z); dir = raw + clamp(angDiff(ideal, raw), -rule.bend, rule.bend); z = b.z + Math.cos(dir) * ((gx - b.x) / Math.sin(dir)); const top = GOAL.H - 0.3; if (y > top) y = lerp(y, top, rule.close);
   } else { z = b.z + Math.cos(dir) * 22; }
-  out.given = dir; const ux = Math.sin(dir), uz = Math.cos(dir), tx = facing ? gx : b.x + ux * 22, sp = shotSpeed(kind, power, skill);
+  out.given = dir; const ux = Math.sin(dir), uz = Math.cos(dir), tx = facing ? gx : b.x + ux * 22, sp = shotSpeed(kind, power, skill) * pace;
   // finesse curls away from the middle and back towards the far post
   const far = Math.sign(z - b.z * 0.5) || 1, curl = kind === 'finesse' ? 58 * far * side : kind === 'shot' ? 9 * far * side : 0, back = kind === 'chip' ? 26 : kind === 'finesse' ? 12 : kind === 'low' ? -18 : 6, spin = (x: number, w: number): [number, number, number] => [-w * back, curl, x * back];
   const f = kind === 'chip' ? solveFlight(b, tx - side * 0.1, 0.7 + 1.1 * power, z, { elev: lerp(48, 38, smooth(8, 28, d)) * D }, spin) : solveFlight(b, tx, Math.max(R + 0.02, y), z, { speed: sp }, spin);

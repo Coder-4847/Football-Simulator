@@ -26,12 +26,12 @@ export const RIVALS: Array<{ name: string; number: number; home: [number, number
 const RIVAL_SKILL = (i: number): Skill => S({ pace: 80 + i * 2, acceleration: 80, agility: 82, passing: 78, shooting: 74, control: 80, strength: 80 - i * 2 });
 export const hero = (w: World, x: number, z: number, face: number): Actor => { const s = SQUAD[0]!; return w.add({ team: 0, x, z, face, name: s.name, number: s.number, skill: s.skill, stars: s.stars }); };
 const guard = (w: World, skill = 78): Actor => w.add({ team: 1, x: GOAL.X - 1.2, z: 0, face: -R, keeper: true, name: 'Novak', number: 1, skill: S({ keeping: skill, agility: 84, acceleration: 84 }) });
-abstract class Base { clock: number | null = null; big = ''; small = ''; lit: number | null = null; rings: Session['rings'] = []; notes: Note[] = []; result: Result | null = null;
+export abstract class Base { clock: number | null = null; big = ''; small = ''; lit: number | null = null; rings: Session['rings'] = []; notes: Note[] = []; result: Result | null = null;
   private wait0 = -1;
   /** after a goal: the scorer picks a celebration with a kick button, or gets one at random */
   protected cheer(w: World, dt: number, goal: WorldEvent | null): void {
-    if (goal && goal.type === 'goal') { const team = goal.side > 0 ? 0 : 1, by = w.actors[goal.by], a = by && by.team === team && !by.keeper ? by : w.nearest(team as 0 | 1, w.ball); if (!a) return; w.party = a.id; for (const q of w.actors) q.run = 0; if (team === 0) w.take(a.id); this.wait0 = 0.95; }
-    if (this.wait0 < 0 || w.party === null) return; this.wait0 -= dt; const a = w.actors[w.party]!, u = w.user, mine = a.team === 0; if (mine && this.wait0 > 0.75) return; const n = !mine ? (this.wait0 < 0.3 ? 6 + Math.floor(w.rand() * 3) : -1) : u.pass ? 0 : u.shoot ? 3 : u.lob ? 7 : u.through ? 5 : this.wait0 < 0 ? Math.floor(w.rand() * CELEBRATIONS) : -1; if (n >= 0) { if (!a.dive && !a.down) celebrate(w, a, n); this.wait0 = -1; }
+    if (goal && goal.type === 'goal') { const team = goal.side === w.attack(0) ? 0 : 1, by = w.actors[goal.by], a = by && by.team === team && !by.keeper ? by : w.nearest(team as 0 | 1, w.ball); if (!a) return; w.party = a.id; for (const q of w.actors) q.run = 0; if (team === 0) w.take(a.id); this.wait0 = 0.95; }
+    if (this.wait0 < 0 || w.party === null) return; this.wait0 -= dt; const a = w.actors[w.party]!, u = w.user, mine = a.team === 0 && !w.robots; if (mine && this.wait0 > 0.75) return; const n = !mine ? (this.wait0 < 0.3 ? 6 + Math.floor(w.rand() * 3) : -1) : u.pass ? 0 : u.shoot ? 3 : u.lob ? 7 : u.through ? 5 : this.wait0 < 0 ? Math.floor(w.rand() * CELEBRATIONS) : -1; if (n >= 0) { if (!a.dive && !a.down) celebrate(w, a, n); this.wait0 = -1; }
   }
 }
 

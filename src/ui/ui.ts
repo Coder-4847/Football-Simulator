@@ -4,7 +4,7 @@ import type { Gate } from '../game/courses';
 import type { TrickDef } from '../sim/tricks';
 
 export interface Item { label: string; note?: string; run?: () => void; value?: () => string; change?: (d: number) => void; icon?: HTMLCanvasElement; right?: string }
-export interface Screen { title: string; sub?: string; body?: string; items: Item[]; back?: () => void; style?: 'menu' | 'pause'; brand?: boolean; onSelect?: (i: number) => void; start?: number }
+export interface Screen { title: string; sub?: string; body?: string; items: Item[]; back?: () => void; style?: 'menu' | 'pause'; brand?: boolean; /** a picture beside the list */ side?: HTMLElement; onSelect?: (i: number) => void; start?: number }
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, c = '', h = ''): HTMLElementTagNameMap[K] => { const e = document.createElement(t); if (c) e.className = c; if (h) e.innerHTML = h; return e; };
 export const stars = (n: number): string => `<span class="st">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
 const ARROW = (turn: number): string => `<svg viewBox="0 0 20 20" style="transform:rotate(${turn}deg)"><path d="M10 2.5 16.5 10h-4v7.5h-5V10h-4z"/></svg>`;
@@ -22,7 +22,7 @@ export class UI {
   constructor() {
     this.hud.id = 'hud'; this.radar.id = 'radar'; this.radar.width = 432; this.radar.height = 282; this.fpsEl.id = 'fps';
     const p = el('div', 'plate', '<div class="nm"><span class="no"></span><span class="n"></span><span class="sp"></span></div><div class="bar"><i></i></div>'), q = (s: string): HTMLElement => p.querySelector(s)!; this.plate = { no: q('.no'), nm: q('.n'), sp: q('.sp'), bar: q('.bar'), fill: q('.bar i') };
-    this.board.append(this.bb, this.bs); this.hud.append(this.board, this.pow, this.score, this.card); this.clock.append(this.ct, this.cg); this.hud.append(p, this.clock, this.hint, this.split, this.radar);
+    this.board.append(this.bb, this.bs); this.hud.append(this.board, this.pow, this.score, this.extraEl, this.card); this.clock.append(this.ct, this.cg); this.hud.append(p, this.clock, this.hint, this.split, this.radar);
     this.loadEl.id = 'load'; this.loadEl.innerHTML = '<h1>Football Simulator</h1><div class="bar"><i></i></div><p>Loading players and stadium</p>';
     this.root.append(this.hud, this.scr, this.toastEl, this.fpsEl, this.loadEl);
   }
@@ -31,9 +31,10 @@ export class UI {
   get open(): boolean { return !!this.cur; }
   show(s: Screen): void {
     this.hud.classList.add('under'); this.cur = s; this.idx = s.start ?? 0; const e = this.scr; e.className = `screen ${s.style ?? 'menu'}`; e.innerHTML = ''; void e.offsetWidth; e.classList.add('on'); const c = el('div', 'col');
-    c.append(s.brand ? el('div', 'brand', `<h1>${s.title}</h1><p>${s.sub ?? ''}</p>`) : el('div', '', `<h2>${s.title}</h2>${s.sub ? `<p class="sub">${s.sub}</p>` : ''}${s.body ?? ''}`));
+    c.append(s.brand ? el('div', 'brand', `<h1>${s.title}</h1><p>${s.sub ?? ''}</p>`) : el('div', '', `<h2>${s.title}</h2>${s.sub ? `<p class="sub">${s.sub}</p>` : ''}<div class="bd">${s.body ?? ''}</div>`)); e.classList.toggle('wide', !!s.side); if (s.side) e.append(s.side);
     const l = el('div', 'list'); this.rows = s.items.map((it, i) => { const b = el('button', 'item'); b.tabIndex = -1; if (it.icon) b.append(it.icon); b.append(el('span', 'grow', `${it.label}${it.note ? `<small>${it.note}</small>` : ''}`)); if (it.right) b.append(el('span', 'time', it.right)); if (it.value) b.append(el('span', 'val')); b.onpointerenter = (ev): void => { if (ev.movementX || ev.movementY) this.select(i); }; b.onclick = (ev): void => { this.select(i); if (it.change) { const r = b.getBoundingClientRect(), v = b.querySelector('.val')!.getBoundingClientRect(); it.change(ev.clientX > r.left && ev.clientX < v.left + v.width / 2 && ev.clientX > v.left ? -1 : 1); this.tick(); this.vals(); } else { this.okSound(); it.run?.(); } }; l.append(b); return b; }); c.append(l); e.append(c); const k = el('div', 'keys'); e.append(k); this.keysRow(); this.vals(); this.select(this.idx, true);
   }
+  setBody(h: string): void { const b = this.scr.querySelector('.bd'); if (b) b.innerHTML = h; }
   hide(): void { this.hud.classList.remove('under'); this.cur = null; this.scr.classList.remove('on'); }
   private keysRow(): void { const k = this.scr.querySelector('.keys'); if (!k || !this.cur) return; const g = GLYPH[this.device]; k.innerHTML = `<span><kbd>${g.nav}</kbd>Navigate</span><span><kbd>${g.ok}</kbd>Select</span>${this.cur.back ? `<span><kbd>${g.back}</kbd>Back</span>` : ''}`; }
   private vals(): void { this.cur?.items.forEach((it, i) => { if (it.value) this.rows[i]!.querySelector('.val')!.innerHTML = `<i>◀</i>${it.value()}<i>▶</i>`; }); }
@@ -43,10 +44,15 @@ export class UI {
     if (n === 'up' || n === 'down') { if (c) this.select((this.idx + (n === 'down' ? 1 : c - 1)) % c); } else if (n === 'left' || n === 'right') { if (it?.change) { it.change(n === 'right' ? 1 : -1); this.tick(); this.vals(); } }
     else if (n === 'ok') { if (it?.change) { it.change(1); this.vals(); this.tick(); } else { this.okSound(); it?.run?.(); } } else if (n === 'back') { if (s.back) { this.tick(); s.back(); } }
   }
+  radarOn(on: boolean): void { this.radar.style.display = on ? '' : 'none'; }
   setDevice(d: Device): void { this.device = d; this.keysRow(); this.hintRow(); }
   defending(on: boolean): void { if (on !== this.def) { this.def = on; this.hintRow(); } }
   field(small: boolean): void { this.small = small; }
-  private hintRow(): void { const g = GLYPH[this.device]; this.hint.innerHTML = this.hints ? (this.def ? `<span><kbd>${g.shoot}</kbd>Tackle</span><span><kbd>${g.lob}</kbd>Slide</span><span><kbd>${g.pass}</kbd>Contain</span><span><kbd>${g.finesse}</kbd>Second man</span><span><kbd>${g.mod}</kbd>Switch</span>` : this.ballKeys ? `<span><kbd>${g.pass}</kbd>Pass</span><span><kbd>${g.through}</kbd>Through</span><span><kbd>${g.shoot}</kbd>Shoot</span><span><kbd>${g.lob}</kbd>Lob</span><span><kbd>${g.skill}</kbd>Skills</span>` : `<span><kbd>${g.sprint}</kbd>Sprint</span><span><kbd>${g.jockey}</kbd>Jockey</span>`) + `<span><kbd>${g.pause}</kbd>Pause</span>` : ''; }
+  private sit = '';
+  /** a moment with its own controls: a dead ball, or the ball in the keeper's hands */
+  situation(s: string): void { if (s !== this.sit) { this.sit = s; this.hintRow(); } }
+  private hintRow(): void { const g = GLYPH[this.device], k = (...l: Array<[string, string]>): string => l.map(([a, b]) => `<span><kbd>${a}</kbd>${b}</span>`).join(''), S: Record<string, string> = { keeper: k([g.move!, 'Aim'], [g.pass!, 'Throw'], [g.lob!, 'Kick long']), throw: k([g.move!, 'Aim'], [g.pass!, 'Throw in']), penalty: k([g.move!, 'Pick a side'], [g.shoot!, 'Hold for power']), dive: k([g.move!, 'Choose which way the keeper dives']), corner: k([g.move!, 'Aim'], [g.lob!, 'Cross'], [g.pass!, 'Short']), free: k([g.move!, 'Aim'], [g.shoot!, 'Shoot'], [g.lob!, 'Lob'], [g.pass!, 'Pass']), kickoff: k([g.pass!, 'Pass to start']), goalkick: k([g.move!, 'Aim'], [g.pass!, 'Short'], [g.lob!, 'Long']) };
+    this.hint.innerHTML = this.hints ? (S[this.sit] ? S[this.sit]! : this.def ? `<span><kbd>${g.shoot}</kbd>Tackle</span><span><kbd>${g.lob}</kbd>Slide</span><span><kbd>${g.pass}</kbd>Contain</span><span><kbd>${g.finesse}</kbd>Second man</span><span><kbd>${g.mod}</kbd>Switch</span>` : this.ballKeys ? `<span><kbd>${g.pass}</kbd>Pass</span><span><kbd>${g.through}</kbd>Through</span><span><kbd>${g.shoot}</kbd>Shoot</span><span><kbd>${g.lob}</kbd>Lob</span><span><kbd>${g.skill}</kbd>Skills</span>` : `<span><kbd>${g.sprint}</kbd>Sprint</span><span><kbd>${g.jockey}</kbd>Jockey</span>`) + `<span><kbd>${g.pause}</kbd>Pause</span>` : ''; }
   showHud(on: boolean): void { this.hud.classList.toggle('on', on); this.hintRow(); }
   setPlayer(name: string, no: number, c: Club, st5 = 0): void { this.plate.nm.innerHTML = `${name}${st5 ? `<small>${st5}★</small>` : ''}`; this.plate.no.textContent = String(no); const st = document.documentElement.style; st.setProperty('--club', c.shirt); st.setProperty('--club2', c.number); }
   update(kmh: number, energy: number): void { this.plate.sp.textContent = `${Math.round(kmh)} km/h`; this.plate.fill.style.transform = `scaleX(${energy.toFixed(3)})`; this.plate.bar.classList.toggle('low', energy < 0.3); }
@@ -56,9 +62,12 @@ export class UI {
   power(v: number | null, x = 0, y = 0): void { this.pow.classList.toggle('on', v !== null); if (v === null) return; this.pow.style.left = `${(x * 100).toFixed(2)}%`; this.pow.style.top = `${(y * 100).toFixed(2)}%`; this.powFill.style.transform = `scaleX(${v.toFixed(3)})`; this.pow.classList.toggle('hot', v > 0.84); }
   setBoard(on: boolean, name = '', big = '', small = ''): void { this.board.classList.toggle('on', on); if (!on) return; if (this.bb.textContent !== big) this.bb.textContent = big; const h = `<strong>${name}</strong>${small}`; if (this.bs.innerHTML !== h) this.bs.innerHTML = h; }
   private score = el('div', 'score', '<span class="t"></span><span class="n a"></span><span class="g"></span><span class="n b"></span>'); private card = el('div', 'card'); private ck = '';
+  private extraEl = el('div', 'extra'); private low = el('div', 'low'); private lowT = 0;
+  /** lower third: cards and changes */
+  lower(name: string, sub: string, tone: string): void { if (!this.low.parentNode) this.hud.append(this.low); this.low.innerHTML = `<i class="${tone}"></i><div><b>${name}</b><span>${sub}</span></div>`; this.low.classList.add('on'); clearTimeout(this.lowT); this.lowT = window.setTimeout(() => this.low.classList.remove('on'), 3200); }
   /** the score bug: clock, sides and goals */
-  setScore(on: boolean, time = 0, a: Club | null = null, b: Club | null = null, goals: [number, number] = [0, 0]): void {
-    this.score.classList.toggle('on', on); if (!on || !a || !b) return; const t = Math.ceil(time), q = (s: string): HTMLElement => this.score.querySelector(s)!, set = (e: HTMLElement, v: string): void => { if (e.textContent !== v) e.textContent = v; }; set(q('.t'), `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); set(q('.a'), a.short); set(q('.b'), b.short); set(q('.g'), `${goals[0]} – ${goals[1]}`); q('.a').style.cssText = `background:${a.shirt};color:${a.number}`; q('.b').style.cssText = `background:${b.shirt};color:${b.number}`;
+  setScore(on: boolean, time: number | string = 0, a: Club | null = null, b: Club | null = null, goals: [number, number] = [0, 0], extra = '', reds: [number, number] = [0, 0]): void {
+    this.score.classList.toggle('on', on); if (!on) this.extraEl.classList.remove('on'); if (!on || !a || !b) return; const t = typeof time === 'number' ? Math.ceil(time) : 0, q = (s: string): HTMLElement => this.score.querySelector(s)!, set = (e: HTMLElement, v: string): void => { if (e.textContent !== v) e.textContent = v; }; set(q('.t'), typeof time === 'string' ? time : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); const x = this.extraEl; if (x.textContent !== extra) x.textContent = extra; x.classList.toggle('on', !!extra); for (const [k, n] of [['.a', reds[0]], ['.b', reds[1]]] as const) q(k).dataset.red = n ? '▮'.repeat(n) : ''; set(q('.a'), a.short); set(q('.b'), b.short); set(q('.g'), `${goals[0]} – ${goals[1]}`); q('.a').style.cssText = `background:${a.shirt};color:${a.number}`; q('.b').style.cssText = `background:${b.shirt};color:${b.number}`;
   }
   /** skill school panel */
   setCard(d: TrickDef | null, i = 0, n = 0, right = false, left = false, up = 0): void {

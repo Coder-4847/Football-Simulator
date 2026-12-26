@@ -13,6 +13,10 @@ const LOOKS: Look[] = [
 const lum = (h: string): THREE.Color => new THREE.Color(h);
 /** a club whose shirt cannot be mistaken for ours */
 export function rivalOf(c: Club): Club { const a = lum(c.shirt); let b = CLUBS[0]!, d = -1; for (const k of CLUBS) { const q = lum(k.shirt), e = Math.hypot(a.r - q.r, a.g - q.g, a.b - q.b) + (k.pattern === 'plain' ? 0.1 : 0); if (e > d) { d = e; b = k; } } return b; }
+/** the visitors change when the shirts would clash */
+export function awayKit(home: Club, away: Club): Club {
+  const d = (a: string, b: string): number => { const p = lum(a).convertLinearToSRGB(), q = lum(b).convertLinearToSRGB(); return Math.hypot(p.r - q.r, p.g - q.g, p.b - q.b); }, far = (s: string): number => Math.min(d(s, home.shirt), home.pattern === 'plain' || home.pattern === 'centre' ? 9 : d(s, home.second) * 1.3); if (far(away.shirt) > 0.55) return away; const mix = [away.second, away.trim, '#f4f4f6', '#16181d', '#f0c63c'].sort((p, q) => far(q) - far(p)), s = far(away.second) > 0.6 ? away.second : mix[0]!, c = lum(s).convertLinearToSRGB(), dark = c.r * 0.3 + c.g * 0.59 + c.b * 0.11 < 0.5; return { ...away, id: away.id + 'alt', pattern: 'plain', shirt: s, second: s, trim: away.shirt, shorts: s, socks: s, number: dark ? '#ffffff' : '#14161b' };
+}
 const keeperKit = (c: Club): Club => ({ ...c, id: c.id + 'gk', pattern: 'plain', shirt: '#1d9a5f', second: '#157a49', trim: '#0d1210', shorts: '#12201a', socks: '#1d9a5f', number: '#ffffff' });
 
 interface Avatar { model: PlayerModel; anim: Animator; prev: MoveState; view: MoveState; planted: [boolean, boolean]; sweat: number; key: string; colour: string }
@@ -23,8 +27,8 @@ export class Squad {
   readonly group = new THREE.Group(); list: Avatar[] = []; private n = 0; jumped = false;
   constructor(private asset: BodyAsset, private db: MotionDB) {}
   /** match models to the actors in the world */
-  sync(w: World, club: Club): void {
-    const rival = rivalOf(club); this.n = w.actors.length;
+  sync(w: World, club: Club, foe: Club | null = null): void {
+    const rival = foe ?? rivalOf(club); this.n = w.actors.length;
     w.actors.forEach((a, i) => {
       const kit = a.keeper ? (a.team ? keeperKit(rival) : { ...keeperKit(club), id: club.id + 'gk0', shirt: '#e08a1e', second: '#b96c10', socks: '#e08a1e' }) : a.team ? rival : club, key = `${kit.id}/${a.name}/${a.number}`; let v = this.list[i];
       if (!v) { v = { model: new PlayerModel(this.asset, kit, a.name, a.number, LOOKS[(i * 5 + (a.team ? 2 : 0)) % LOOKS.length]!, i === 0 ? 2048 : 1024), anim: new Animator(this.db), prev: copy(a), view: copy(a), planted: [false, false], sweat: 0, key, colour: kit.shirt }; this.list[i] = v; this.group.add(v.model.root); }
@@ -34,9 +38,12 @@ export class Squad {
   }
   before(w: World): void { for (let i = 0; i < this.n; i++) Object.assign(this.list[i]!.prev, copy(w.actors[i]!)); }
   after(w: World): void { for (let i = 0; i < this.n; i++) { const a = w.actors[i]!, v = this.list[i]!; if (Math.hypot(a.x - v.prev.x, a.z - v.prev.z) > 0.6) { v.prev = copy(a); v.anim.teleport(a); this.jumped = true; } } }
+  private fr = new THREE.Frustum(); private pm = new THREE.Matrix4(); private sp = new THREE.Sphere(new THREE.Vector3(), 4.5);
+  /** players out of shot are not drawn */
+  cull(w: World, c: THREE.Camera): void { c.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); for (let i = 0; i < this.n; i++) { const v = this.list[i]!; this.sp.center.set(v.view.x, 1, v.view.z); v.model.root.visible = w.actors[i]!.active && this.fr.intersectsSphere(this.sp); } }
   update(w: World, k: number, dt: number, step: (speed: number, me: boolean) => void): void {
     for (let i = 0; i < this.n; i++) {
-      const a: Actor = w.actors[i]!, v = this.list[i]!, p = v.prev, o = v.view; o.x = lerp(p.x, a.x, k); o.z = lerp(p.z, a.z, k); o.vx = lerp(p.vx, a.vx, k); o.vz = lerp(p.vz, a.vz, k); o.face = p.face + angDiff(a.face, p.face) * k; o.energy = a.energy;
+      const a: Actor = w.actors[i]!; if (!a.active) continue; const v = this.list[i]!, p = v.prev, o = v.view; o.x = lerp(p.x, a.x, k); o.z = lerp(p.z, a.z, k); o.vx = lerp(p.vx, a.vx, k); o.vz = lerp(p.vz, a.vz, k); o.face = p.face + angDiff(a.face, p.face) * k; o.energy = a.energy;
       v.anim.update(o, a.skill, a.move, dt, { act: a.act, tap: a.tap, ready: a.keeper || w.holder === a.id, hold: (w.holder === a.id && !a.toss) || a.down !== null }); a.swing = v.anim.swing; v.sweat += (1 - a.energy - v.sweat) * dt * 0.05; v.model.update(v.anim, o.vx, o.vz, Math.min(1, v.sweat * 1.6), dt);
       const s = Math.hypot(o.vx, o.vz); for (let f = 0; f < 2; f++) { const q = v.anim.planted[f]!; if (q && !v.planted[f] && s > 0.8) step(s, i === w.controlled); v.planted[f] = q; }
     }
