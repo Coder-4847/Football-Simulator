@@ -51,7 +51,7 @@ export class Attack extends Base implements Session {
     for (let i = 0; i < this.o.defenders; i++) { const s = RIVALS[i]!; w.add({ team: 1, x: s.home[0], z: s.home[1], face: -R, name: s.name, number: s.number, skill: S({ pace: 80, acceleration: 80, strength: 80, control: 74 }), home: { x: s.home[0], z: s.home[1] } }); }
     if (this.o.keeper) guard(w); w.ai = trainingAI(NORMAL); this.reset(w);
   }
-  private reset(w: World): void { const flip = w.rand() < 0.5 ? -1 : 1; for (const a of w.actors) { if (a.keeper) w.put(a, GOAL.X - 1.2, 0, -R); else w.put(a, a.home.x + (w.rand() - 0.5) * 3 - (a.team === 0 ? 4 : 0), a.home.z * flip + (w.rand() - 0.5) * 3, a.team ? -R : R); } for (const a of w.actors) if (!a.keeper) a.home.z *= flip; w.give(w.actors[0]!); this.wait = -1; this.lost = this.pending = this.shotOut = false; }
+  private reset(w: World): void { const flip = w.rand() < 0.5 ? -1 : 1; for (const a of w.actors) { if (a.keeper) w.put(a, GOAL.X - 1.2, 0, -R); else w.put(a, a.home.x + (w.rand() - 0.5) * 3 - (a.team === 0 ? 4 : 0), a.home.z * flip + (w.rand() - 0.5) * 3, a.team ? -R : R); } for (const a of w.actors) if (!a.keeper) a.home.z *= flip; w.give(w.actors[0]!); this.wait = -1; this.lost = 0; this.pending = this.shotOut = false; }
   private end(t: number, n?: Note): void { if (this.wait >= 0) return; this.wait = t; if (n) this.notes.push(n); }
   step(w: World, dt: number, ev: WorldEvent[]): void {
     for (const e of ev) {
