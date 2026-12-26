@@ -5,9 +5,11 @@ import { stepPlayer, type Attributes, type MoveInput, type MoveState } from '../
 
 const Y = (o: Float32Array, a: number): void => { o[0] = 0; o[1] = Math.sin(a / 2); o[2] = 0; o[3] = Math.cos(a / 2); };
 
-export interface Body { act: Act | null; tap: Act | null; ready?: boolean; /** keep the ball in the hands */ hold?: boolean }
+export interface Body { act: Act | null; tap: Act | null; ready?: boolean; /** stay in the last frame: ball in the hands, or flat on the grass */ hold?: boolean }
 const NOBODY: Body = { act: null, tap: null };
-const HANDS = new Set(['dive', 'catch', 'scoop']), HEADS = new Set(['header', 'nod']), BOOTS = new Set(['pass', 'shot', 'finesse', 'chip', 'lob', 'volley', 'backheel']);
+const HANDS = new Set(['dive', 'catch', 'scoop']), HEADS = new Set(['header', 'nod']), BOOTS = new Set(['pass', 'shot', 'finesse', 'chip', 'lob', 'volley', 'backheel', 'punt', 'tackle', 'slide']);
+/** off the feet, or free to wander from the simulated spot */
+const FLOOR = new Set(['dive', 'slide', 'fall', 'fallback', 'getup', 'getupf']), LOOSE = new Set(['fall', 'fallback', 'getup', 'getupf', 'stumble', 'cele', 'sad']);
 const BALL = 0.11;
 
 /** Turns a moving player into a pose: motion matching + inertialised transitions + foot locking. */
@@ -26,7 +28,7 @@ export class Animator {
   private lock = [new Float32Array(3), new Float32Array(3)]; private lockOff = [new Float32Array(3), new Float32Array(3)]; private locked = [false, false]; private broken = [false, false];
   /** action being played: contact frame, first frame it may hand back to movement */ private go: { id: number; kind: string; contact: number; exit: number; end: number; foot: 0 | 1 } | null = null; private lastAct = 0; private stance = false;
   private reachO = new Float32Array(3); private reachT = 9; private reachFoot = 0; private reachId = 0; private lift = 0;
-  /** gap between boot, head or hands and the ball at the last contact (diagnostics) */ gap = 0; hits = 0;
+  /** gap between boot, head or hands and the ball at the last contact (diagnostics) */ gap = 0; hits = 0; /** how far the boot had to be bent off its clip to get there */ bent = 0;
   private rv = new Float32Array(3); private query = new Float32Array(FEAT); private ghost: MoveState = { x: 0, z: 0, vx: 0, vz: 0, face: 0, energy: 1 };
   private qa = new Float32Array(4); private qb = new Float32Array(4); private v3 = new Float32Array(3);
 
@@ -61,21 +63,21 @@ export class Animator {
       const kind = act.kind === 'header' && act.y < 1.86 ? 'nod' : act.kind, list = db.acts.get(kind);
       if (!list) this.lastAct = act.id;
       else {
-        let best = -1, bc = 1e9, clip = list[0]!; const lead = Math.max(0, Math.round(act.t * db.fps)), sp = Math.hypot(s.vx, s.vz), sided = BOOTS.has(kind) || kind === 'dive' || kind === 'thigh' || kind === 'getup';
-        for (const c of list) for (const m of sided ? [act.foot ? 0 : db.frames] : [0, db.frames]) {
+        let best = -1, bc = 1e9, clip = list[0]!; const sk = kind.startsWith('sk:'), rise = kind.startsWith('getup'); const lead = Math.max(0, Math.round(act.t * db.fps)), sp = Math.hypot(s.vx, s.vz), sided = BOOTS.has(kind) || kind === 'dive' || kind === 'thigh' || rise || sk || kind === 'throw' || kind === 'bowl';
+        for (const c of act.n !== undefined ? [list[act.n % list.length]!] : list) for (const m of act.n !== undefined ? [0] : sided ? [act.foot ? 0 : db.frames] : [0, db.frames]) {
           const f = c.start + Math.max(0, c.contact! - lead) + m; db.rootVel(c.start + Math.max(0, c.contact! - 8) + m, this.rv); let e = Math.abs(Math.hypot(this.rv[0]!, this.rv[1]!) - sp) * 0.45;
-          if (c.y !== undefined) e = Math.abs(c.y - act.y) * 2 + (c.r ? Math.abs(c.r - Math.hypot(act.x - s.x, act.z - s.z)) * 0.8 : 0); else { const x = f * FEAT, y = this.frame * FEAT; let d = 0; for (let k = 12; k < 24; k++) d += (db.feat[x + k]! - db.feat[y + k]!) ** 2; e += Math.sqrt(d) * 0.3; }
+          if (sk) e = Math.abs((c.v ?? 0) - (act.v ?? 0)); else if (c.y !== undefined) e = Math.abs(c.y - act.y) * 2 + (c.r ? Math.abs(c.r - Math.hypot(act.x - s.x, act.z - s.z)) * 0.8 : 0); else { const x = f * FEAT, y = this.frame * FEAT; let d = 0; for (let k = 12; k < 24; k++) d += (db.feat[x + k]! - db.feat[y + k]!) ** 2; e += Math.sqrt(d) * 0.3; }
           if (e < bc) { bc = e; best = f; clip = c; }
         }
         // more warning than the clip has run-up: keep moving until it is time
-        if (lead <= clip.contact! + 2 || kind === 'getup') { this.lastAct = act.id; const m = best >= db.frames ? db.frames : 0; this.transition(best); this.go = { id: act.id, kind, contact: m + clip.start + clip.contact!, exit: m + clip.start + clip.contact! + clip.exit!, end: m + clip.start + clip.n - 2, foot: act.foot }; this.stance = false; }
+        if (lead <= clip.contact! + 2 || rise || LOOSE.has(kind)) { this.lastAct = act.id; const m = best >= db.frames ? db.frames : 0; this.transition(best); this.go = { id: act.id, kind, contact: m + clip.start + clip.contact!, exit: m + clip.start + clip.contact! + clip.exit!, end: m + clip.start + clip.n - 2, foot: act.foot }; this.stance = false; }
       }
     }
     const p = this.go; if (!p) return false; void g;
     const left = p.contact - this.frame - this.frac, t = act && act.id === p.id ? act.t : 0;
     if (left > 0.5 && !(act && act.id === p.id)) { this.go = null; return false; }
     this.rate = left > 0.5 && t > 0 ? clamp(left / (t * db.fps), 0.4, 2.2) : 1; this.frac += dt * db.fps * this.rate; let adv = Math.floor(this.frac); this.frac -= adv; if (left > 0.5 && adv > left) adv = Math.ceil(left); this.frame = db.step(this.frame, adv);
-    const moving = Math.hypot(i.mx, i.mz) > 0.15; if (body.hold && p.kind !== 'getup' && this.frame >= p.end - 1) { this.frame = p.end - 1; this.frac = 0; return true; }
+    const moving = Math.hypot(i.mx, i.mz) > 0.15; if (body.hold && !p.kind.startsWith('getup') && this.frame >= p.end - 1) { this.frame = p.end - 1; this.frac = 0; return true; }
     if (this.frame >= p.end || (this.frame >= p.exit && moving && !body.hold)) { this.go = null; return false; }
     return true;
   }
@@ -111,8 +113,8 @@ export class Animator {
     db.rootVel(this.frame, this.rv);
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), r = this.rate;
     const ax = (this.rv[0]! * cs + this.rv[1]! * sn) * r, az = (this.rv[1]! * cs - this.rv[0]! * sn) * r;
-    let dx = this.x + ax * dt - s.x, dz = this.z + az * dt - s.z; const sp = Math.hypot(s.vx, s.vz), still = clamp(1 - sp / 1.2, 0, 1), k = 1 - damp(0.07 + still * still * 1.5, dt); dx *= k; dz *= k;
-    const dl = Math.hypot(dx, dz), lim = this.go && BOOTS.has(this.go.kind) && this.frame <= this.go.contact ? 0.05 + 0.11 * clamp((this.go.contact - this.frame) / 12, 0, 1) : 0.16 + 0.14 * still; if (dl > lim) { dx *= lim / dl; dz *= lim / dl; }
+    let dx = this.x + ax * dt - s.x, dz = this.z + az * dt - s.z; const sp = Math.hypot(s.vx, s.vz), still = clamp(1 - sp / 1.2, 0, 1), k = 1 - damp(this.go && LOOSE.has(this.go.kind) ? 1.2 : 0.07 + still * still * 1.5, dt); dx *= k; dz *= k;
+    const dl = Math.hypot(dx, dz), lim = this.go && LOOSE.has(this.go.kind) ? 1.2 : this.go?.kind.startsWith('sk:') ? 0.07 : this.go && BOOTS.has(this.go.kind) && this.frame <= this.go.contact ? 0.05 + 0.11 * clamp((this.go.contact - this.frame) / 12, 0, 1) : 0.16 + 0.14 * still; if (dl > lim) { dx *= lim / dl; dz *= lim / dl; }
     this.x = s.x + dx; this.z = s.z + dz;
     let dy = angDiff(this.yaw + this.rv[2]! * r * dt, s.face) * (1 - damp(0.08, dt)); dy = clamp(dy, -0.45, 0.45); this.yaw = s.face + dy;
     // ---- inertialisation: decay the offset left by the last transition ----
@@ -140,7 +142,7 @@ export class Animator {
   private reachBall(body: Body, dt: number): void {
     const P = this.P, O = this.reachO, g = this.go, act = body.act, a = act && g && act.id === g.id && (BOOTS.has(g.kind) || HANDS.has(g.kind)) ? act : body.tap; if (a && a.id !== this.reachId && a.t < 0.12) { this.reachId = a.id; this.reachT = 0; this.reachFoot = a.foot;
       // a dribble touch uses whichever boot can get there: the free one first, then the nearer one
-      if (a === body.tap) { const c = (s: number): number => { const f = s ? J.footR : J.footL, u = s ? J.upR : J.upL, kx = a.x - Math.sin(a.dir) * 0.15, kz = a.z - Math.cos(a.dir) * 0.15; return Math.hypot(kx - P[f * 3]!, kz - P[f * 3 + 2]!) + 0.8 * Math.max(0, Math.hypot(kx - P[u * 3]!, kz - P[u * 3 + 2]!) - 0.45) + (this.planted[s] ? 0.18 : 0) - (sw === s ? 0.5 : 0); }, sw = this.swing; this.reachFoot = c(1) < c(0) ? 1 : 0; } }
+      if (a === body.tap && !a.fix) { const c = (s: number): number => { const f = s ? J.footR : J.footL, u = s ? J.upR : J.upL, kx = a.x - Math.sin(a.dir) * 0.15, kz = a.z - Math.cos(a.dir) * 0.15; return Math.hypot(kx - P[f * 3]!, kz - P[f * 3 + 2]!) + 0.8 * Math.max(0, Math.hypot(kx - P[u * 3]!, kz - P[u * 3 + 2]!) - 0.45) + (this.planted[s] ? 0.18 : 0) - (sw === s ? 0.5 : 0); }, sw = this.swing; this.reachFoot = c(1) < c(0) ? 1 : 0; } }
     if (this.reachT > 1) return; const hands = !!g && HANDS.has(g.kind) && act?.id === this.reachId;
     if (hands) {
       const w = act!.t > 0 ? 1 - clamp(act!.t / 0.16, 0, 1) : 1 - clamp((-act!.t - 0.05) / 0.2, 0, 1); if (w <= 0) { this.reachT = 9; return; } const k = w * w * (3 - 2 * w), sn = Math.sin(this.yaw), cs = Math.cos(this.yaw);
@@ -150,7 +152,7 @@ export class Animator {
     }
     const s = this.reachFoot, an = s ? J.footR : J.footL, toe = an + 1, mx = (P[an * 3]! + P[toe * 3]!) / 2, my = (P[an * 3 + 1]! + P[toe * 3 + 1]!) / 2, mz = (P[an * 3 + 2]! + P[toe * 3 + 2]!) / 2, live = a && a.id === this.reachId; let k = 1;
     if (live && a!.t > -0.004) {
-      const tap = a === body.tap, span = tap ? 0.12 : 0.1, d = BALL + 0.04, tx = a!.x - Math.sin(a!.dir) * d, ty = Math.max(0.055, a!.y - 0.02), tz = a!.z - Math.cos(a!.dir) * d; k = 1 - clamp(a!.t / span, 0, 1); k = tap ? k * k * (3 - 2 * k) : k * k; let ox = (tx - mx) * k, oy = (ty - my) * k, oz = (tz - mz) * k; const l = Math.hypot(ox, oy, oz), lim = tap ? 0.8 : 0.62; if (l > lim) { ox *= lim / l; oy *= lim / l; oz *= lim / l; } O[0] = ox; O[1] = oy; O[2] = oz; this.reachT = 0;
+      const tap = a === body.tap, span = tap ? 0.12 : 0.1, d = BALL + 0.04, sole = a!.su === 's', tx = a!.x - (sole ? 0 : Math.sin(a!.dir) * d), ty = sole ? a!.y + d : Math.max(0.055, a!.y - 0.02), tz = a!.z - (sole ? 0 : Math.cos(a!.dir) * d); k = 1 - clamp(a!.t / span, 0, 1); k = tap ? k * k * (3 - 2 * k) : k * k; let ox = (tx - mx) * k, oy = (ty - my) * k, oz = (tz - mz) * k; const l = Math.hypot(ox, oy, oz), lim = tap ? 0.8 : 0.62; if (l > lim) { ox *= lim / l; oy *= lim / l; oz *= lim / l; } O[0] = ox; O[1] = oy; O[2] = oz; this.reachT = 0; this.bent = l;
     } else if (this.reachT === 0 && !live) { this.reachT = 9; return; } else { this.reachT += dt; const e = 1 - damp(0.045, dt); O[0]! *= e; O[1]! *= e; O[2]! *= e; if (Math.hypot(O[0]!, O[1]!, O[2]!) < 0.004) { this.reachT = 9; return; } }
     // sink into the stretch when the ball is at the edge of reach
     const u = s ? J.upR : J.upL, gx = P[an * 3]! + O[0]!, gy = Math.max(P[an * 3 + 1]! + O[1]!, 0.06), gz = P[an * 3 + 2]! + O[2]!, h2 = (gx - P[u * 3]!) ** 2 + (gz - P[u * 3 + 2]!) ** 2, R2 = this.reach * this.reach * 0.995; const sink = clamp(P[u * 3 + 1]! - gy - Math.sqrt(Math.max(0.04, R2 - h2)), 0, 0.17);
@@ -189,7 +191,7 @@ export class Animator {
     const P = this.P, rest = this.db.sk.rest, toeY = rest[J.toeL]![1]!, ankY = rest[J.footL]![1]!;
     let drop = 0;
     for (let s = 0; s < 2; s++) {
-      const toe = s ? J.toeR : J.toeL, ank = s ? J.footR : J.footL, up = s ? J.upR : J.upL, L = this.lock[s]!, O = this.lockOff[s]!, use = (body.tap && body.tap.id === this.reachId && this.reachFoot === s && body.tap.t > -0.06) || (this.go && BOOTS.has(this.go.kind) && this.go.foot === s && this.frame < this.go.contact + 12) || this.go?.kind === 'dive' || (this.go?.kind === 'getup' && this.frame < this.go.contact - 25), c = !use && this.db.inContact(this.frame, s);
+      const toe = s ? J.toeR : J.toeL, ank = s ? J.footR : J.footL, up = s ? J.upR : J.upL, L = this.lock[s]!, O = this.lockOff[s]!, use = (body.tap && body.tap.id === this.reachId && this.reachFoot === s && body.tap.t > -0.06) || (this.go && BOOTS.has(this.go.kind) && this.go.foot === s && this.frame < this.go.contact + 12) || (!!this.go && FLOOR.has(this.go.kind) && (!this.go.kind.startsWith('getup') || this.frame < this.go.contact - 25)), c = !use && this.db.inContact(this.frame, s);
       const tx = P[toe * 3]!, ty = P[toe * 3 + 1]!, tz = P[toe * 3 + 2]!;
       if (this.stepT[s]! > 0) this.stepT[s]! -= dt; if (!c || this.stepT[s]! <= 0) this.broken[s] = false; if (c) this.contacts++;
       if (c && !this.locked[s] && !this.broken[s]) { L[0] = tx + O[0]!; L[2] = tz + O[2]!; this.locked[s] = true; }

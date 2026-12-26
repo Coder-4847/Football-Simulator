@@ -8,6 +8,6 @@ curl -sfLo mh_base.obj "$MH/3dobjs/base.obj"
 for f in default.mhskel default_weights.mhw; do curl -sfLo "$f" "$MH/rigs/$f"; done
 for t in caucasian-male-young african-male-young asian-male-young universal-male-young-averagemuscle-averageweight universal-male-young-maxmuscle-averageweight universal-male-young-averagemuscle-minweight proportions/male-young-averagemuscle-averageweight-idealproportions; do
   curl -sfLo "tg/$(basename "$t").target" "$MH/targets/macrodetails/$t.target"; done
-for s in 009:12 010:6 011:1 013:42 016:58 035:34 038:4 069:75 074:20 075:20 102:33 105:62 127:38 140:9 141:34 143:42; do
+for s in 008:1 009:12 010:6 011:1 013:42 016:58 033:2 035:34 038:4 049:6 069:75 074:20 075:20 077:16 079:94 080:46 087:3 090:18 102:33 104:53 105:62 114:2 124:12 127:38 140:9 141:34 143:42; do
   d=${s%:*}; p=$(printf %02d $((10#$d))); for i in $(seq 1 "${s#*:}"); do echo "$CMU/$d/${p}_$(printf %02d "$i").bvh"; done
 done | (cd cmu && xargs -P 16 -n 1 curl -sfLO)

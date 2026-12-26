@@ -1,0 +1,32 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Animator } from '../src/anim/animator';
+import type { MotionDB } from '../src/anim/motion';
+import { startDuel } from '../src/sim/duels';
+import { askTrick, lastTouch, travel, trickBy, TRICKS } from '../src/sim/tricks';
+import { World, type Actor } from '../src/sim/world';
+import { loadDB } from './helpers';
+
+const DT = 1 / 120, pct = (l: number[], q: number): number => l.slice().sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * q))] ?? 0;
+const setup = (seed: number, v: number): { w: World; a: Actor } => { const w = new World(seed), a = w.add({ team: 0, x: 0, z: 0, face: Math.PI / 2, stars: 5 }); w.give(a); if (v) Object.assign(w.user, { mx: Math.min(1, v), sprint: v > 1 }); return { w, a }; };
+let db: MotionDB; beforeAll(() => { db = loadDB(); });
+
+describe('skill moves', () => {
+  it('there are 24, in five levels', () => { expect(TRICKS.length).toBe(24); expect(new Set(TRICKS.map((t) => t.stars)).size).toBe(5); expect(new Set(TRICKS.map((t) => t.g)).size).toBe(24); for (const t of TRICKS) expect(db.acts.get(`sk:${t.id}`)?.length, t.id).toBe(4); });
+  it('every move works off both feet, standing, jogging and sprinting, and the boot meets the ball', () => {
+    const all: number[] = []; let bad = 0; for (const d of TRICKS) { const G: number[] = [], P: number[] = [], B: number[] = []; let ok = 0, n = 0, kept = 0, wait = 0; const why: string[] = [];
+      for (const side of [1, -1] as const) for (const v of [0, 0.5, 1, 1.5]) for (const seed of [1, 2, 3]) {
+        const { w, a } = setup(seed, v), an = new Animator(db); an.teleport(a); for (let i = 0; i < 60 + seed * 13; i++) { w.step(DT); w.step(DT); w.events.length = 0; an.update(a, a.skill, a.move, 1 / 60, { act: a.act, tap: a.tap }); a.swing = an.swing; }
+        n++; if (!askTrick(w, a, d.id, side)) { why.push(`no ask ${v}`); continue; } let done = false, begun = false, hits = an.hits; for (let t = 0; t < 2.6; t += 1 / 60) { w.step(DT); w.step(DT); for (const e of w.events) if (e.type === 'trick') { if (e.done) done = true; else { begun = true; wait += t; } } w.events.length = 0; const on = !!a.trick?.act; an.update(a, a.skill, a.move, 1 / 60, { act: a.act, tap: a.tap }); a.swing = an.swing; if (an.hits > hits) { hits = an.hits; if (on && a.tap?.fix) { G.push(an.gap); B.push(an.bent); if (process.env.V && an.gap > 0.05) console.log(d.id, side, 'v', v, 'key', a.tap.key, 'gap', an.gap.toFixed(2), 'spd', a.trick?.s0.toFixed(1)); } } if (on) P.push(Math.hypot(an.x - a.x, an.z - a.z)); }
+        if (done) ok++; else why.push(`${side}/${v}${begun ? ' lost' : ' never began'}`); if (w.owner === 0 && w.dist(a, w.ball) < 2.6) kept++;
+      }
+      all.push(...G); console.log(d.id.padEnd(12), 'done', ok, '/', n, 'kept', kept, 'wait', (wait / n).toFixed(2), 'gap cm med', (pct(G, 0.5) * 100).toFixed(1), 'p90', (pct(G, 0.9) * 100).toFixed(1), 'max', (pct(G, 1) * 100).toFixed(1), 'bent', pct(B, 0.5).toFixed(2), pct(B, 0.95).toFixed(2), 'root', pct(P, 0.95).toFixed(2), why.slice(0, 5).join(' ')); if (ok < n * 0.95 || kept < n * 0.85) bad++; }
+    console.log('all touches', all.length, 'p95', (pct(all, 0.95) * 100).toFixed(1), 'over 5 cm', all.filter((g) => g > 0.05).length); expect(bad).toBe(0); expect(pct(all, 0.98)).toBeLessThan(0.05);
+  }, 60000);
+  it('a well-timed move beats a tackle, a late one is punished', () => {
+    // a defender stands in the way and goes for the ball as soon as it is in reach, unless they have bought the feint
+    const rate = (id: string, room: number, n = 30): number => { let kept = 0; for (let k = 0; k < n; k++) { const { w, a } = setup(k + 1, 1); for (let i = 0; i < 110 + k * 3; i++) { w.step(DT); w.events.length = 0; } const d = trickBy(id), side = k % 2 ? 1 : -1, go = travel(d, Math.min(5, Math.hypot(a.vx, a.vz)), 0, lastTouch(d)); const o = w.add({ team: 1, x: a.x + (room < 0 ? 1.35 : go[1] + room), z: a.z + (w.rand() - 0.5) * 0.4, face: -Math.PI / 2 }); w.fresh(); askTrick(w, a, id, side); let next = 0; const out = d.free ? Math.PI : (-d.x[0]! * Math.PI) / 180 * side; for (let t = 0; t < 2; t += DT) { if (a.trick && a.trick.act && a.trick.t > lastTouch(d) - 0.1) Object.assign(w.user, { mx: Math.sin(Math.PI / 2 + out), mz: Math.cos(Math.PI / 2 + out), sprint: true }); w.step(DT); w.events.length = 0; if (t > next && !o.bait && w.dist(o, w.ball) < 1.3 && w.owner === 0) { next = t + 1.2; startDuel(w, o, 'stand', w.gauss() * 0.4); } } if (w.owner === 0) kept++; } return kept / n; };
+    let near = 0, far = 0; const out: string[] = []; for (const d of TRICKS) { const n = rate(d.id, -1), f = Math.max(...[0.9, 1.5, 2.1, 2.8, 3.5].map((r) => rate(d.id, r))); near += n; far += f; out.push(`${d.id} ${n.toFixed(2)}/${f.toFixed(2)}`); } console.log('kept, too late / well timed:', out.join('  '), '| mean', (near / 24).toFixed(2), (far / 24).toFixed(2)); expect(far / 24).toBeGreaterThan(0.6); expect(far - near).toBeGreaterThan(24 * 0.2);
+  }, 60000);
+  it('a move asked for in the middle of a turn still happens', () => { const DT = 1 / 120; const by: Record<string, number> = {}; let n = 0, bad = 0; const ws: number[] = []; const why: Record<string, number> = {};
+  for (const d of TRICKS) for (const turn of [-1.6, -0.8, -0.4, 0.4, 0.8, 1.6]) for (const v of [0.6, 1, 1.5]) for (const lead of [0, 10, 25]) { const w = new World(n + 1), a = w.add({ team: 0, x: 0, z: 0, face: Math.PI / 2, stars: 5 }); w.give(a); Object.assign(w.user, { mx: Math.min(1, v), mz: 0, sprint: v > 1 }); for (let i = 0; i < 130 + n % 60; i++) { w.step(DT); w.events.length = 0; } const g = Math.PI / 2 + turn; w.user.mx = Math.sin(g) * Math.min(1, v); w.user.mz = Math.cos(g) * Math.min(1, v); for (let i = 0; i < lead; i++) w.step(DT); w.events.length = 0; n++; let ok = false; const asked = askTrick(w, a, d.id, 1); for (let t = 0; t < 1.6 && !ok; t += DT) { w.step(DT); if (w.events.some((e) => e.type === 'trick')) { ok = true; ws.push(t); } w.events.length = 0; } if (!ok) { bad++; by[d.id] = (by[d.id] ?? 0) + 1; const k = `t${turn} v${v}${asked ? '' : ' noask'}${w.owner === 0 ? '' : ' lost'}`; why[k] = (why[k] ?? 0) + 1; } } ws.sort((a, b) => a - b); console.log('ran', n, 'never began', bad, JSON.stringify(by), JSON.stringify(why), 'wait med', ws[ws.length >> 1]!.toFixed(2), 'p90', ws[Math.floor(ws.length * 0.9)]!.toFixed(2)); expect(bad / n).toBeLessThan(0.01); }, 30000);
+});

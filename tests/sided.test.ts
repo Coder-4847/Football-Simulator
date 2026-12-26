@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { despair, startDuel, startToss, tumble } from '../src/sim/duels';
+import { matchAI, RIVAL } from '../src/sim/ai';
+import { FIELD } from '../src/sim/player';
+import { TRICKS } from '../src/sim/tricks';
+import { School, SmallSided } from '../src/game/session';
+import { GOAL } from '../src/sim/ball';
+import { newPad, World, type WorldEvent } from '../src/sim/world';
+
+const DT = 1 / 120;
+/** the computer holds the person's controller too */
+function match(n: 1 | 3, seed: number, secs = 180): { s: SmallSided; w: World; ev: Record<string, number>; stuck: number; own: [number, number] } {
+  const s = new SmallSided(n, secs), w = new World(seed), ev: Record<string, number> = {}, ai = matchAI(RIVAL), own: [number, number] = [0, 0]; s.start(w); let stuck = 0, still = 0, bx = 0, bz = 0;
+  for (let t = 0; t < secs * 4 && !s.result; t += DT) { Object.assign(w.user, newPad()); ai(w, w.me, DT); const p = w.me.pad; Object.assign(w.user, p); w.step(DT); const e = w.events.splice(0); for (const q of e) ev[q.type + ('done' in q && q.done ? '!' : '')] = (ev[q.type + ('done' in q && q.done ? '!' : '')] ?? 0) + 1; s.step(w, DT, e); s.notes.length = 0; if (w.owner !== null) own[w.actors[w.owner]!.team] += DT; if (Math.hypot(w.ball.x - bx, w.ball.z - bz) > 0.5) { bx = w.ball.x; bz = w.ball.z; still = 0; } else still += DT; stuck = Math.max(stuck, still); for (const a of w.actors) if (!Number.isFinite(a.x + a.z + w.ball.x + w.ball.y)) throw new Error('lost a number'); }
+  return { s, w, ev, stuck, own };
+}
+describe('small-sided games', () => {
+  for (const n of [1, 3] as const) it(`${n} v ${n} flows, scores and never gets stuck`, () => {
+    const G = [0, 0], S = [0, 0]; let worst = 0; const all: Record<string, number> = {}, R: Record<string, number> = {}; const N = 5; for (let k = 0; k < N; k++) { const m = match(n, k + 1); expect(m.s.result, 'finished').not.toBeNull(); for (const i of [0, 1] as const) { G[i]! += m.s.score2[i]; S[i]! += m.s.shots[i]; } worst = Math.max(worst, m.stuck); for (const [q, c] of Object.entries(m.ev)) all[q] = (all[q] ?? 0) + c; for (const [q, c] of Object.entries(m.s.restarts)) R[q] = (R[q] ?? 0) + c; }
+    const per = (o: Record<string, number>): string => Object.entries(o).map(([k, c]) => `${k} ${(c / N).toFixed(1)}`).join(', '); console.log(`${n}v${n} per 3 min: goals ${G.map((g) => g / N)} shots ${S.map((g) => g / N)} longest pause ${worst.toFixed(1)} s |`, per(all), '|', per(R)); expect(worst).toBeLessThan(9); expect(G[0]! + G[1]!).toBeGreaterThan(N); expect(S[0]! + S[1]!).toBeGreaterThan(N * 5);
+  }, 60000);
+  it('the field goes back to full size afterwards', () => { const w = new World(1); w.clear(true); expect(GOAL.X).toBe(22); w.clear(); expect([GOAL.X, GOAL.HALF, FIELD.Z]).toEqual([52.5, 3.66, 34]); });
+  it('a person who does nothing still sees the match end', () => { const s = new SmallSided(3, 60), w = new World(4); s.start(w); let t = 0; for (; t < 300 && !s.result; t += DT) { w.step(DT); s.step(w, DT, w.events.splice(0)); } expect(s.result).not.toBeNull(); }, 30000);
+});
+describe('duels', () => {
+  const duel = (kind: 'stand' | 'slide', back: boolean, n = 60): Record<string, number> => { const o: Record<string, number> = { won: 0, foul: 0, miss: 0, fall: 0 }; for (let k = 0; k < n; k++) { const w = new World(k + 1), a = w.add({ team: 0, x: 0, z: 0, face: Math.PI / 2 }); w.give(a); w.user.mx = 1; for (let i = 0; i < 120 + k * 2; i++) { w.step(DT); w.events.length = 0; } const d = kind === 'slide' ? (back ? 1.5 : 2.3) : 1.15, b = w.add({ team: 1, x: a.x + (back ? -d : d + 0.9), z: 0.1, face: back ? Math.PI / 2 : -Math.PI / 2, vx: back ? 5 : 0 }); w.fresh(); startDuel(w, b, kind); const ev: WorldEvent[] = []; for (let t = 0; t < 3.4; t += DT) { w.step(DT); ev.push(...w.events.splice(0)); } if (ev.some((e) => e.type === 'tackle')) o.won!++; else if (ev.some((e) => e.type === 'foul')) o.foul!++; else o.miss!++; if (ev.some((e) => e.type === 'fall')) o.fall!++; expect(b.duel).toBeNull(); expect(b.down).toBeNull(); expect(a.down).toBeNull(); } return o; };
+  it('from the front tackles win the ball, from behind they risk a foul', () => { const f = duel('stand', false), b = duel('stand', true), sf = duel('slide', false), sb = duel('slide', true); console.log('stand front', f, 'behind', b, '\nslide front', sf, 'behind', sb); expect(f.won!).toBeGreaterThan(b.won!); expect(sb.foul!).toBeGreaterThan(sf.foul!); expect(sf.won!).toBeGreaterThan(20); expect(sb.foul!).toBeGreaterThan(20); });
+  it('a fallen player gets up', () => { const w = new World(1), a = w.add({ team: 0, x: 0, z: 0 }); tumble(w, a, 0); let t = 0; while (a.down && t < 5) { w.step(DT); t += DT; } expect(t).toBeLessThan(2.8); despair(w, a); expect(a.act?.kind).toBe('sad'); });
+  it('throws, rolls, punts and throw-ins land near the target', () => { for (const [kind, dist, tol] of [['throw', 22, 3], ['bowl', 10, 2.5], ['punt', 34, 5], ['throwin', 12, 2]] as const) { const err: number[] = []; for (let k = 0; k < 12; k++) { const w = new World(k + 1), a = w.add({ team: 1, x: 0, z: 0, face: 0, keeper: true }); w.hand(a); startToss(w, a, kind, 0.4, dist, null); let done = false; for (let t = 0; t < 6; t += DT) { w.step(DT); if (a.toss === null && w.holder === null) { const d = Math.hypot(w.ball.x, w.ball.z); if (d > dist || w.ball.y < 0.12 && kind !== 'bowl') { err.push(Math.hypot(w.ball.x - Math.sin(0.4) * dist, w.ball.z - Math.cos(0.4) * dist)); done = true; break; } } } if (!done) err.push(9); } err.sort((p, q) => p - q); console.log(kind, 'median miss', err[6]!.toFixed(1), 'm'); expect(err[6]!).toBeLessThan(tol); } });
+});
+it('skill school ticks off both feet and moves on', () => { const known: Record<string, number> = {}, s = new School(known), w = new World(2); s.start(w); let t = 0, wait = 0; const DTT = 1 / 120; for (; t < 200 && Object.keys(known).length < 24; t += DTT) { const l = s.lesson, d = TRICKS[l.i]!; Object.assign(w.user, newPad(), { mx: 0.7 }); if ((wait -= DTT) < 0 && w.owner === 0 && !w.me.trick && !(l.left && l.right)) { wait = 1.2; w.user.trick = { id: d.id, side: l.right ? -1 : 1 }; } w.step(DTT); s.step(w, DTT, w.events.splice(0)); } console.log('school finished in', t.toFixed(0), 's, moves', Object.keys(known).length); expect(Object.keys(known).length).toBe(24); }, 30000);

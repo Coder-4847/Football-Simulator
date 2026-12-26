@@ -1,3 +1,4 @@
+import { FIELD } from './player';
 import { angDiff, clamp, clamp01, lerp, smooth } from '../core/math';
 import { GOAL, R, rollSpeed, solveFlight, type Ball } from './ball';
 
@@ -35,7 +36,7 @@ export function solvePass(kind: PassKind, b: Ball, aim: number, power: number, m
     let tx = m.x, tz = m.z; const v = Math.hypot(m.vx, m.vz), thru = kind === 'through' || kind === 'lobthrough';
     for (let i = 0; i < 4; i++) {
       const d = Math.hypot(tx - b.x, tz - b.z), t = air ? 0.6 + d * 0.042 : rollTime(rollSpeed(d, arrive(kind, d)), d);
-      if (thru) { const run = v > 1.5 ? Math.atan2(m.vx, m.vz) : (attack * Math.PI) / 2, lead = clamp(v, 3.5, 6.5) * t + lerp(2, 5, power); tx = clamp(m.x + Math.sin(run) * lead, -51, 51); tz = clamp(m.z + Math.cos(run) * lead, -33, 33); } else { tx = m.x + m.vx * t * 0.9; tz = m.z + m.vz * t * 0.9; }
+      if (thru) { const run = v > 1.5 ? Math.atan2(m.vx, m.vz) : (attack * Math.PI) / 2, lead = clamp(v, 3.5, 6.5) * t + lerp(2, 5, power); tx = clamp(m.x + Math.sin(run) * lead, -FIELD.X + 1.5, FIELD.X - 1.5); tz = clamp(m.z + Math.cos(run) * lead, -FIELD.Z + 1, FIELD.Z - 1); } else { tx = m.x + m.vx * t * 0.9; tz = m.z + m.vz * t * 0.9; }
     }
     const ideal = Math.atan2(tx - b.x, tz - b.z), id = Math.hypot(tx - b.x, tz - b.z); dir = aim + clamp(angDiff(ideal, aim), -rule.bend, rule.bend); dist = lerp(want, id, rule.close);
   }

@@ -8,7 +8,13 @@ float fbm2(vec2 p){return n2(p)*.5+n2(p*2.03+7.)*.25+n2(p*4.1+3.)*.125+n2(p*8.3)
 const LINES = /* glsl */`
 float seg(float a,float lo,float hi){return max(lo-a,a-hi);}
 float ln(float d,float w){float f=fwidth(d)*.75+.004;return 1.-smoothstep(w-f,w+f,abs(d));}
-float cov(vec2 p){
+uniform float uSmall;
+float covS(vec2 p){
+  const float w=.05;vec2 a=abs(p);float m=0.;float bx=max(a.x-21.95,a.y-14.45);m=max(m,ln(bx,w));m=max(m,ln(p.x,w)*step(a.y,14.45));
+  float r=length(p);m=max(m,ln(r-3.,w));m=max(m,1.-smoothstep(.09,.11+fwidth(r),r));
+  float ar=length(vec2(max(21.95-a.x,0.),max(a.y-2.5,0.)))-6.;m=max(m,ln(ar,w)*step(a.x,21.95));
+  float ps=length(vec2(a.x-14.,p.y));m=max(m,1.-smoothstep(.09,.11+fwidth(ps),ps));return m;}
+float cov(vec2 p){if(uSmall>.5)return covS(p);
   const float w=.06;vec2 a=abs(p);float m=0.;
   float bx=max(a.x-52.44,a.y-33.94);m=max(m,ln(bx,w));
   m=max(m,ln(p.x,w)*step(a.y,33.94));
@@ -23,11 +29,11 @@ float cov(vec2 p){
 
 export class Pitch {
   readonly group = new THREE.Group(); private blades: THREE.InstancedMesh | null = null; private bladeMat!: THREE.ShaderMaterial;
-  private uniforms = { uTime: { value: 0 } };
+  private uniforms = { uTime: { value: 0 }, uSmall: { value: 0 } }; private full = new THREE.Group(); private mini = new THREE.Group();
   constructor() {
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
     mat.onBeforeCompile = (s): void => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+      s.uniforms.uSmall = this.uniforms.uSmall; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vW;${NOISE2}${LINES}float gGrass;`)
         .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
           vec2 p=vW.xz;float dist=length(vW-cameraPosition),px=max(fwidth(p.x),fwidth(p.y));
@@ -51,21 +57,23 @@ export class Pitch {
           {float k=(1.-smoothstep(.01,.05,max(fwidth(vW.x),fwidth(vW.z))))*.5;vec2 e=vec2(n2(vW.xz*vec2(60.,85.))-.5,n2(vW.zx*vec2(60.,85.)+9.)-.5);normal=normalize(normal+mat3(viewMatrix)*vec3(e.x,0.,e.y)*k);}`);
     };
     const g = new THREE.PlaneGeometry(170, 130); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; this.group.add(m);
-    this.goals(); this.flags();
+    this.goals(this.full, 52.5, 7.32, 2.44, 2.1); this.goals(this.mini, 22, 5, 2.1, 1.4); this.flags(this.full, 52.5, 34); this.flags(this.mini, 22, 14.5); this.group.add(this.full, this.mini); this.small(false);
   }
+  /** the small-sided pitch is chalked out in the middle of the big one */
+  small(on: boolean): void { this.uniforms.uSmall.value = on ? 1 : 0; this.mini.visible = on; this.full.visible = !on; }
 
   private uNet = { value: new THREE.Vector4(0, -50, 0, 0) }; private uPush = { value: new THREE.Vector3() }; private push = new THREE.Vector3(); private netT = 0;
   netHit(x: number, y: number, z: number, vx: number, vy: number, vz: number): void { this.uNet.value.set(x, y, z, 0); const k = 0.021; this.push.set(vx * k, vy * k * 0.7, vz * k).clampLength(0, 0.55); this.netT = 0; }
   private stepNet(dt: number): void { this.netT += dt; const t = this.netT, e = Math.exp(-t * 3.4) * (t < 0.07 ? t / 0.07 : Math.cos((t - 0.07) * 13)); this.uPush.value.copy(this.push).multiplyScalar(e); this.uNet.value.w = t * 16; }
 
-  private goals(): void {
+  private goals(into: THREE.Group, X: number, W: number, H: number, D: number): void {
     const white = new THREE.MeshStandardMaterial({ color: '#f4f5f6', roughness: 0.35, metalness: 0.1 }), grey = new THREE.MeshStandardMaterial({ color: '#9aa0a8', roughness: 0.5, metalness: 0.4 });
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d')!; x.strokeStyle = '#fff'; x.lineWidth = 5; x.beginPath(); for (const [a, b, d, e] of [[16, 0, 48, 0], [16, 64, 48, 64], [0, 32, 16, 0], [0, 32, 16, 64], [64, 32, 48, 0], [64, 32, 48, 64]] as const) { x.moveTo(a, b); x.lineTo(d, e); } x.stroke();
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
     const net = new THREE.MeshStandardMaterial({ map: t, alphaMap: null, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.9, color: '#ffffff', opacity: 0.85 });
     // the net bulges where the ball is and shivers after a hit
     net.onBeforeCompile = (s): void => { s.uniforms.uNet = this.uNet; s.uniforms.uPush = this.uPush; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec4 uNet;uniform vec3 uPush;').replace('#include <begin_vertex>', '#include <begin_vertex>\n{vec3 wp=(modelMatrix*vec4(position,1.)).xyz;float d=length(wp-uNet.xyz);vec3 q=uPush*(exp(-d*d*1.1)+.22*exp(-d*d*.12)*sin(d*3.2-uNet.w));transformed+=inverse(mat3(modelMatrix))*q;}'); };
-    const W = 7.32, H = 2.44, D = 2.1, R = 0.06;
+    const R = 0.06;
     for (const s of [-1, 1]) {
       const G = new THREE.Group(); const cyl = (a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material): void => { const l = a.distanceTo(b), k = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 14), m); k.position.copy(a).add(b).multiplyScalar(0.5); k.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); k.castShadow = true; k.receiveShadow = true; G.add(k); };
       const V = (a: number, b: number, d: number): THREE.Vector3 => new THREE.Vector3(a, b, d);
@@ -77,12 +85,12 @@ export class Pitch {
       surf((u, v) => V(D * v, H - 0.02 - 0.14 * sag(u, v), (u - 0.5) * (W + 0.02)), W * k, D * k);
       surf((u, v) => V(D - 0.12 * sag(u, v), H * (1 - v), (u - 0.5) * W), W * k, H * k);
       for (const z of [-1, 1]) surf((u, v) => V(D * u, H * (1 - v), z * (W / 2 - 0.08 * sag(u, v))), D * k, H * k);
-      G.position.x = s * 52.5; if (s < 0) G.rotation.y = Math.PI; this.group.add(G);
+      G.position.x = s * X; if (s < 0) G.rotation.y = Math.PI; into.add(G);
     }
   }
-  private flags(): void {
+  private flags(into: THREE.Group, X: number, Z: number): void {
     const pole = new THREE.MeshStandardMaterial({ color: '#f5f5f0', roughness: 0.5 }), fl = new THREE.MeshStandardMaterial({ color: '#ff5a1f', roughness: 0.8, side: THREE.DoubleSide });
-    for (const x of [-1, 1]) for (const z of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.55, 8), pole); p.position.set(x * 52.5, 0.775, z * 34); p.castShadow = true; const g = new THREE.PlaneGeometry(0.42, 0.3, 8, 4), a = g.attributes.position!; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin(a.getX(i) * 14) * 0.035); g.computeVertexNormals(); const f = new THREE.Mesh(g, fl); f.position.set(x * 52.5 + 0.22, 1.38, z * 34); f.castShadow = true; this.group.add(p, f); }
+    for (const x of [-1, 1]) for (const z of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.55, 8), pole); p.position.set(x * X, 0.775, z * Z); p.castShadow = true; const g = new THREE.PlaneGeometry(0.42, 0.3, 8, 4), a = g.attributes.position!; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin(a.getX(i) * 14) * 0.035); g.computeVertexNormals(); const f = new THREE.Mesh(g, fl); f.position.set(x * X + 0.22, 1.38, z * Z); f.castShadow = true; into.add(p, f); }
   }
 
   /** Real blade geometry in a patch that follows the camera target; used for close-up cameras. */

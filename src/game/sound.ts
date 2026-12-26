@@ -21,6 +21,10 @@ export class Sound {
   post(speed: number): void { const k = Math.min(1, speed / 20); for (const [f, a] of [[523, 0.2], [1310, 0.12], [2160, 0.07]] as const) this.tone(f, 0.55, a * (0.3 + k)); this.burst(2400, 1, 0.2 * k, 0.04); }
   net(speed: number): void { const k = Math.min(1, speed / 20); this.burst(2600, 0.5, 0.12 + 0.3 * k, 0.28, 'bandpass'); this.burst(700, 0.5, 0.1 + 0.2 * k, 0.2); }
   board(speed: number): void { this.burst(130, 1, Math.min(0.6, speed / 22), 0.16, 'lowpass'); }
+  /** cloth and studs through the grass */
+  slide(): void { this.burst(700, 0.5, 0.35, 0.55); this.burst(180, 0.7, 0.4, 0.35, 'lowpass'); }
+  thump(k = 1): void { this.burst(95, 0.8, 0.55 * k, 0.14, 'lowpass'); this.burst(420, 0.6, 0.12 * k, 0.08); }
+  swish(): void { this.burst(1500, 0.7, 0.06, 0.12); }
   gloves(): void { this.burst(420, 0.8, 0.45, 0.07); this.burst(120, 0.8, 0.4, 0.09, 'lowpass'); }
   whistle(long = false): void { const c = this.c; if (!c) return; const o = c.createOscillator(), l = c.createOscillator(), lg = c.createGain(), g = c.createGain(), t = c.currentTime, d = long ? 0.7 : 0.28; o.type = 'square'; o.frequency.value = 2350; l.frequency.value = 38; lg.gain.value = 130; l.connect(lg).connect(o.frequency); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.035, t + 0.02); g.gain.setValueAtTime(0.035, t + d - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(this.out); o.start(t); l.start(t); o.stop(t + d); l.stop(t + d); }
 }

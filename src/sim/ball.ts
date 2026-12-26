@@ -1,4 +1,5 @@
 import { clamp } from '../core/math';
+import { FIELD } from './player';
 
 /** Match ball in SI units. Position is the centre; w is spin in rad/s. */
 export interface Ball { x: number; y: number; z: number; vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; /** already through the goal mouth: the net holds it from the inside */ inNet: boolean }
@@ -6,6 +7,8 @@ export const R = 0.11, G = 9.81;
 /** quadratic drag, rolling resistance on short grass, sliding grip, bounce */
 const DRAG = 0.0125, ROLL = 0.75, GRIP = 0.42, BOUNCE = 0.6, INERTIA = 2 / 3;
 export const GOAL = { X: 52.5, HALF: 3.66, H: 2.44, POST: 0.06, DEPTH: 2.1 };
+/** swaps between the full pitch and a small-sided one marked out in the middle of it */
+export function setField(small: boolean): void { Object.assign(FIELD, small ? { X: 22, Z: 14.5 } : { X: 52.5, Z: 34 }); Object.assign(GOAL, small ? { X: 22, HALF: 2.5, H: 2.1, DEPTH: 1.4 } : { X: 52.5, HALF: 3.66, H: 2.44, DEPTH: 2.1 }); }
 export const BOARDS = { X: 57.8, Z: 39.0 };
 export type Hit = 'bounce' | 'post' | 'net' | 'board';
 export const newBall = (x = 0, z = 0): Ball => ({ x, y: R, z, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, inNet: false });

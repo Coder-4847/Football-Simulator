@@ -4,8 +4,8 @@ import { Attack, Finishing, FreePlay, hero, Passing, type Session } from '../src
 import { newPad, World, type Pad } from '../src/sim/world';
 
 const DT = 1 / 120;
-function run(s: Session, secs: number, play: (w: World, t: number) => Partial<Pad>, seed = 3): { w: World; notes: string[]; t: number } {
-  const w = new World(seed), notes: string[] = []; s.start(w); let t = 0; for (; t < secs && !s.result; t += DT) { Object.assign(w.user, newPad(), play(w, t)); w.step(DT); s.step(w, DT, w.events.splice(0)); for (const n of s.notes.splice(0)) notes.push(n.text); for (const a of w.actors) if (!Number.isFinite(a.x + a.z + w.ball.x)) throw new Error('lost a number'); } return { w, notes, t };
+function run(s: Session, secs: number, play: (w: World, t: number) => Partial<Pad>, seed = 3): { w: World; notes: string[]; t: number; ev: Record<string, number> } {
+  const ev: Record<string, number> = {}, w = new World(seed), notes: string[] = []; s.start(w); let t = 0; for (; t < secs && !s.result; t += DT) { Object.assign(w.user, newPad(), play(w, t)); w.step(DT); const E = w.events.splice(0); for (const e of E) { const k = e.type === 'touch' ? `${e.kind}${w.actors[e.by]!.team}` : 'by' in e && e.by >= 0 ? `${e.type}${w.actors[e.by]!.team}` : e.type; ev[k] = (ev[k] ?? 0) + 1; } s.step(w, DT, E); for (const n of s.notes.splice(0)) notes.push(n.text); for (const a of w.actors) if (!Number.isFinite(a.x + a.z + w.ball.x)) throw new Error('lost a number'); } return { w, notes, t, ev };
 }
 const count = (n: string[]): string => JSON.stringify(n.reduce<Record<string, number>>((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {}));
 /** a plain player: carries towards goal, veers from defenders, passes under pressure, aims for corners */
@@ -18,7 +18,7 @@ const striker = (w: World, t: number): Partial<Pad> => {
   const veer = foe && fd < 7 ? (Math.sin(Math.atan2(foe.x - a.x, foe.z - a.z) - g) > 0 ? -0.8 : 0.8) : 0; return { mx: Math.sin(g + veer), mz: Math.cos(g + veer), sprint: fd > 7 };
 };
 describe('training modes', () => {
-  it('attack v defence keeps restarting and counts goals', () => { const s = new Attack({ mates: 3, defenders: 2, keeper: true }), r = run(s, 240, striker); console.log('attack: goals', s.goals, 'shots', s.shots, 'on target', s.onTarget, count(r.notes)); expect(s.shots).toBeGreaterThan(8); expect(s.goals).toBeGreaterThan(0); expect(s.onTarget).toBeLessThanOrEqual(s.shots); });
+  it('attack v defence keeps restarting and counts goals', () => { const s = new Attack({ mates: 3, defenders: 2, keeper: true }), r = run(s, 240, striker); console.log('events', JSON.stringify(r.ev)); console.log('attack: goals', s.goals, 'shots', s.shots, 'on target', s.onTarget, count(r.notes)); expect(s.shots).toBeGreaterThan(8); expect(s.goals).toBeGreaterThan(0); expect(s.onTarget).toBeLessThanOrEqual(s.shots); });
   it('attack works with every squad size', () => { for (const mates of [0, 5]) for (const defenders of [0, 4]) for (const keeper of [true, false]) { const s = new Attack({ mates, defenders, keeper }); run(s, 25, striker); expect(s.shots + s.passes).toBeGreaterThanOrEqual(0); } });
   it('finishing always reaches the end', () => { for (const play of [striker, (): Partial<Pad> => ({})]) { const s = new Finishing(), r = run(s, 150, play); console.log('finishing', s.result?.score, 'in', r.t.toFixed(0), 's', count(r.notes)); expect(s.result).not.toBeNull(); } });
   it('passing: aiming at the lit player scores', () => {

@@ -1,7 +1,7 @@
 import { qrot, qmul, clamp } from '../core/math';
 
 export interface Skeleton { parents: number[]; offsets: Float32Array; rest: number[][] }
-export interface Clip { name: string; start: number; n: number; loop: boolean; tag: string; /** actions: frame of contact, frames of follow-through that must play, height and reach they were made for */ contact?: number; exit?: number; y?: number; r?: number }
+export interface Clip { name: string; start: number; n: number; loop: boolean; tag: string; /** actions: frame of contact, frames of follow-through that must play, height and reach they were made for */ contact?: number; exit?: number; y?: number; r?: number; /** skill moves: entry speed */ v?: number }
 export const NJ = 21, FEAT = 27, TRAJ = [12, 24, 42] as const; // frames ahead at 60 fps: 0.2 s, 0.4 s, 0.7 s
 export const J = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4, upL: 13, legL: 14, footL: 15, toeL: 16, upR: 17, legR: 18, footR: 19, toeR: 20 } as const;
 const MIR = [0, 1, 2, 3, 4, 9, 10, 11, 12, 5, 6, 7, 8, 17, 18, 19, 20, 13, 14, 15, 16];

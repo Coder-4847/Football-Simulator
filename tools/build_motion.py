@@ -205,6 +205,8 @@ def ftG(L,u):
     return g
 exec(open('tools/motion_list.py').read())
 exec(open('tools/action_list.py').read())
+exec(open('tools/skill_list.py').read())
+exec(open('tools/play_list.py').read())
 n=sum(len(d[0]) for d in DATA);R=np.vstack([d[0] for d in DATA]);H=np.vstack([d[1] for d in DATA]);Q=np.vstack([d[2] for d in DATA]);K=np.vstack([d[3] for d in DATA])
 R16=np.round(np.clip(R/[16,16,20],-1,1)*32767).astype('<i2');H16=np.round(np.clip(H/2,-1,1)*32767).astype('<i2');Q16=np.round(Q*32767).astype('<i2')
 h=json.dumps(dict(fps=FPS,frames=n,joints=NJ,rootScale=[16,16,20],hipScale=2,clips=CL),separators=(',',':')).encode();h+=b' '*(-len(h)%4)

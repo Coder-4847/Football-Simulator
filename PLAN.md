@@ -101,7 +101,7 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 
 **Must pass:** assist never exceeds its cap across 10,000 test passes; a pass aimed at empty space goes there; the ball leaves within one frame of boot contact.
 
-## Stage 3: Skill moves and the full animation set
+## Stage 3: Skill moves and the full animation set (done)
 
 - 24 skill moves on the right stick, in five star levels: stepovers, body feints, ball roll, drag back, roulette, elastico, heel flick, rainbow, fake shot and more.
 - Skills move the ball for real, so a mistimed one can be tackled.
@@ -112,6 +112,10 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 **You can play:** 1v1 and 3v3 against simple opponents, plus a skill practice area.
 
 **Must pass:** 250+ clips in use; every skill works from both feet and can be escaped or punished; boot-to-ball gap under 5 cm at contact.
+
+**Measured:** 501 clips in the file, 375 of them seen in six short games. All 24 moves completed off both feet, standing, jogging and sprinting; in 1,128 skill touches and 120 tackles the boot was never more than 5 cm from the ball. Ordinary dribble touches had a median gap of 0 and a worst case of 8.3 cm. Against a defender who goes for the ball, a well-timed move kept it 85% of the time and a late one 7%. Slides from behind were fouls. A computer playing both sides of a three-minute 3 v 3 averages about four goals.
+
+**Built by hand, not captured:** the skill moves, tackles and slides are planned footsteps and poses, because the free capture library has none. **Not checked yet:** a physical controller, and frame rate on a real graphics card.
 
 ## Stage 4: Real 11v11 football
 

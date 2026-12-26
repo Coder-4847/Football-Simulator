@@ -2,13 +2,13 @@
 
 A 3D football game for the browser, built for a controller. It is being rebuilt from scratch in six stages; see [PLAN.md](PLAN.md).
 
-**Stages 1 and 2 are done:** players who move properly, a real ball, passing, shooting, team-mates, defenders and a goalkeeper.
+**Stages 1 to 3 are done:** players who move properly, a real ball, passing, shooting, 24 skill moves, tackling, goalkeepers, throw-ins, celebrations, and 1 v 1 and 3 v 3 games.
 
 ## Play
 
 | Action | Keyboard | Xbox | PlayStation |
 |---|---|---|---|
-| Move | W A S D / arrows | LS | L stick |
+| Move | W A S D | LS | L stick |
 | Walk | hold X | LS half way | L stick half way |
 | Sprint | Shift | RT | R2 |
 | Ground pass | J | A | ✕ |
@@ -20,15 +20,24 @@ A 3D football game for the browser, built for a controller. It is being rebuilt 
 | Finesse / chip / power shot | E + K / Q + K / Q + E + K | RB + B / LB + B / LB + RB + B | R1 + ○ / L1 + ○ / L1 + R1 + ○ |
 | Low shot | K, then K again | B, then B again | ○, then ○ again |
 | Shield the ball, or jockey | C | LT | L2 |
-| Knock the ball on | F | RS | R stick |
+| Skill moves | Arrow keys | RS | R stick |
+| Fake shot | K then J | B then A | ○ then ✕ |
+| Knock the ball on | F | RB + RS | R1 + R stick |
+| **Defending:** standing tackle | K | B | ○ |
+| Slide tackle | L | X | □ |
+| Contain | hold J | hold A | hold ✕ |
+| Second man press | hold E | hold RB | hold R1 |
 | Switch player | Q | LB | L1 |
+| Switch towards a player | Arrow keys | RS | R stick |
 | Change camera | V | View | Create |
 | Restart | R | D-pad up | D-pad up |
 | Pause | Esc | Menu | Options |
 
 Hold a kick button to fill the bar and let go to strike. Aim with the stick: assist only nudges you (at most 10° on passes and 5° on shots). Assisted and Manual are in settings.
 
-**Modes:** attack v defence (choose team-mates, defenders and keeper), free training, and six skill games with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
+Skill moves are read from the way your player faces: up is forward, right is to their right. Better players know more of them (one to five stars). The full list is under Controls, then All skill moves; Skill school teaches them one at a time, and `,` and `.` (or D-pad left and right) change the move. After a goal, press a kick button to pick a celebration.
+
+**Modes:** 1 v 1 and 3 v 3 on a small pitch, skill school, attack v defence (choose team-mates, defenders and keeper), free training, and six skill games with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
 
 ## Run it
 
@@ -37,14 +46,14 @@ npm install
 npm run dev
 ```
 
-`npm test` checks movement, ball, assist limits, kick contact, training modes and animation quality without graphics. `npm run build` makes the production build.
+`npm test` checks movement, ball, assist limits, kick, tackle and skill contact, stick gestures, whole small-sided games and animation quality without graphics. `npm run build` makes the production build.
 
 ## How it works
 
 | Folder | What it does |
 |---|---|
 | `src/sim` | Movement, ball, kicks and AI at 120 Hz. Humans and AI use the same controller input. |
-| `src/anim` | Motion matching over 276 movement clips, 81 kicks, headers and saves timed to the ball, all mirrored; smooth transitions, foot locking |
+| `src/anim` | Motion matching over 276 movement clips, plus 225 kicks, skills, tackles, falls, saves, throws and celebrations timed to the ball, all mirrored; smooth transitions, foot locking |
 | `src/render` | Players, ball, kits, pitch, stadium, lighting, cameras |
 | `src/game`, `src/ui`, `src/input` | Modes, drills, menus, HUD, controller and keyboard |
 | `tools` | Python pipeline that builds the player and animation data |

@@ -53,9 +53,10 @@ export function stepPlayer(p: MoveState, a: Attributes, i: MoveInput, dt: number
   p.energy = clamp01(p.energy + (e > 0.72 ? -lerp(0.075, 0.038, sta) * smooth(0.7, 1, e) : lerp(0.055, 0.02, e / 0.72)) * dt);
 }
 
-export const PITCH = { L: 105, W: 68, HL: 52.5, HW: 34 };
+/** half length and half width of the pitch in use */
+export const FIELD = { X: 52.5, Z: 34 };
 /** Keeps players inside the playing area plus run-off, sliding along the boards. */
-export function confine(p: MoveState, mx = PITCH.HL + 3.6, mz = PITCH.HW + 3.2): void {
+export function confine(p: MoveState, mx = FIELD.X + 3.6, mz = FIELD.Z + 3.2): void {
   if (p.x > mx) { p.x = mx; p.vx = Math.min(0, p.vx); } else if (p.x < -mx) { p.x = -mx; p.vx = Math.max(0, p.vx); }
   if (p.z > mz) { p.z = mz; p.vz = Math.min(0, p.vz); } else if (p.z < -mz) { p.z = -mz; p.vz = Math.max(0, p.vz); }
 }

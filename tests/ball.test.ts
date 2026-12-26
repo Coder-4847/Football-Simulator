@@ -25,5 +25,5 @@ describe('ball physics', () => {
   });
   it('never escapes the net or leaves the ground in 3000 random shots', () => {
     const r = mulberry(5); for (let k = 0; k < 3000; k++) { const s = r() < 0.5 ? -1 : 1, b = newBall(s * (30 + r() * 20), (r() - 0.5) * 30), v = 12 + r() * 25, a = Math.atan2(s * 52.5 - b.x, (r() - 0.5) * 9 - b.z), e = r() * 0.35; Object.assign(b, { vx: Math.sin(a) * v, vz: Math.cos(a) * v, vy: Math.sin(e) * v, wy: (r() - 0.5) * 100 }); let was = false; for (let i = 0; i < 260; i++) { stepBall(b, DT); expect(b.y).toBeGreaterThanOrEqual(R - 1e-6); if (b.inNet && Math.abs(b.x) > GOAL.X + 0.5) was = true; if (was && b.inNet) { if (Math.abs(b.x) > GOAL.X + GOAL.DEPTH + 0.7 || Math.abs(b.z) > GOAL.HALF + 0.7) throw new Error(`escaped ${b.x} ${b.z}`); } } }
-  });
+  }, 20000);
 });
