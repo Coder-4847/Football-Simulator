@@ -13,7 +13,7 @@ describe('clips', () => {
   it('there are over 250, and games really use a wide spread of them', () => {
     const seen = new Set<string>(), all = new Set(Array.from({ length: db.frames }, (_, f) => db.clip(f).name)); expect(all.size).toBeGreaterThan(250);
     for (const n of [3, 1] as const) for (const seed of [1, 2, 3]) { const s = new SmallSided(n, 100), w = new World(seed), ai = matchAI(RIVAL); s.start(w); const an = w.actors.map((a) => { const q = new Animator(db); q.teleport(a); return q; });
-      for (let t = 0; t < 130 && !s.result; t += 2 * DT) { for (let k = 0; k < 2; k++) { Object.assign(w.user, newPad()); ai(w, w.me, DT); Object.assign(w.user, w.me.pad); w.step(DT); s.step(w, DT, w.events.splice(0)); } s.notes.length = 0; w.actors.forEach((a, i) => { an[i]!.update(a, a.skill, a.move, 2 * DT, { act: a.act, tap: a.tap, ready: a.keeper || w.holder === a.id, hold: (w.holder === a.id && !a.toss) || a.down !== null }); a.swing = an[i]!.swing; seen.add(db.clip(an[i]!.frame).name); }); } }
+      for (let t = 0; t < 130 && !s.result; t += 2 * DT) { for (let k = 0; k < 2; k++) { Object.assign(w.user, newPad()); ai(w, w.me, DT); Object.assign(w.user, w.me.pad); w.step(DT); s.step(w, DT, w.events.splice(0)); } s.notes.length = 0; w.actors.forEach((a, i) => { an[i]!.update(a, a.skill, a.move, 2 * DT, { act: a.act, tap: a.tap, ready: a.keeper || w.holder === a.id, hold: (w.holder === a.id && !a.toss) || a.down !== null }); a.steps = an[i]!.steps; seen.add(db.clip(an[i]!.frame).name); }); } }
     console.log('clips in the file', all.size, 'seen in six short games', seen.size); expect(seen.size).toBeGreaterThan(200);
   }, 60000);
   it('a tackling boot reaches the ball', () => {

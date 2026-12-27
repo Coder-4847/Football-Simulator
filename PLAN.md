@@ -230,9 +230,9 @@ Assist stayed inside its limit in 10,000 ground passes and 10,000 through balls.
 
 **Good to know:** to reach a runner, Semi now turns a normal pass by up to 16° (it was 10°) and a through ball by up to 24°. The shot limit is still 5°. Curling a ball round a defender is rare: the pass finder only does it when no straight ball is safe. **Not checked:** a physical controller, and how the new weight of pass feels to a person.
 
-## Stage 8: Animation that matches the play (planned)
+## Stage 8: Animation that matches the play (done)
 
-**What I measured in the current build:**
+**What I measured before starting:**
 
 | Test | Result | Cause |
 |---|---|---|
@@ -267,6 +267,31 @@ Assist stayed inside its limit in 10,000 ground passes and 10,000 through balls.
 **Limit to expect:** there is still very little free football motion capture, so many of the new kicks will be edited or hand-built from the recordings we have. They should match the play, but they will not reach FC's captured quality.
 
 **Final step:** publish, check a full match on the live site, and send you the link.
+
+**Measured when done** (8 computer matches, every player animated, 163 kicks and 403 touches; `tests/bodies.test.ts` now fails if any of these slips):
+
+| Test | Before | Now | Limit |
+|---|---|---|---|
+| Boot swing against the ball's direction, 90% of kicks | 93° | 15° | 20° |
+| Body against the ball's direction, 90% of kicks | 62° | 33° | 35° |
+| Typical leg bend, kicks | 27 cm | 6 cm | 8 cm |
+| Typical leg bend, touches | 44 cm | 13 cm | 15 cm |
+| Clip switches a second | 4.2 | 2.4 | 2.5 |
+| Feet sliding on the grass | 1.8% | 1.5% | no worse |
+| Boot to ball in kicks | touching | touching | 5 cm |
+
+**How it works now**
+- Kicks: every pass, shot, finesse, lob, chip and volley comes in three to five directions and several speeds, and passes also in soft and firm. The game picks by direction, power, foot, speed and pose. The run-up is shifted so the boot arrives at the ball, and the swing is turned to the line the ball will take.
+- Touches: the animation tells the game where each boot will be over the next third of a second, and the touch waits for the stride that reaches the ball. At walking pace a first touch is its own action: cushion, across the body, on the turn, or outside of the boot.
+- Movement: new starts, stops, cuts and turns are generated from the game's own movement rules, so they show exactly the turns and braking the game asks for. That is why turning and braking did not have to be slowed down.
+- Heads and shoulders follow the ball, bodies bank into turns and rock back to brake, and players lean into a shoulder challenge.
+
+**Good to know**
+- The kicks and turns are edited from a small number of recordings, so they match the play but are not at FC's captured quality.
+- There is no separate clip for a kick straight to the side. The body turns first, so the ball leaves within about 45° of where it faces. Behind is still the backheel.
+- One touch in ten still bends the leg 40 cm or more, mostly when the ball is well out to the side or behind.
+- While running fast, clips still switch 2.9 times a second.
+- Stage 7's passing and shooting numbers still hold, and 114 automated tests pass. **Not checked:** a physical controller, how the new movement feels to a person, and frame rate on a real graphics card.
 
 ---
 

@@ -78,14 +78,14 @@ npm install
 npm run dev
 ```
 
-`npm test` checks kits, stadium data, replays, movement, ball, assist limits, passes and shots in play, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches the tournament, shoot-outs, two-player control, button changes and animation quality without graphics. `npm run build` makes the production build.
+`npm test` checks kits, stadium data, replays, movement, ball, assist limits, passes and shots in play, kick, tackle and skill contact, how well bodies match the ball, stick gestures, the laws of the game, whole matches, the tournament, shoot-outs, two-player control, button changes and animation quality without graphics. `npm run build` makes the production build.
 
 ## How it works
 
 | Folder | What it does |
 |---|---|
 | `src/sim` | Movement, ball, kicks and AI at 120 Hz. Humans and AI use the same controller input. |
-| `src/anim` | Motion matching over 276 movement clips, plus 225 kicks, skills, tackles, falls, saves, throws and celebrations timed to the ball, all mirrored; smooth transitions, foot locking |
+| `src/anim` | Motion matching over 324 movement clips, plus 502 kicks, first touches, skills, tackles, falls, saves, throws and celebrations timed to the ball, all mirrored; smooth transitions, foot locking |
 | `src/render` | Players, ball, kits, pitch, stadiums, crowd, weather, lighting, cameras, and the path tracer behind photo mode |
 | `src/game`, `src/ui`, `src/input` | Clubs, modes, drills, replays, cut-scenes, menus, HUD, controller and keyboard |
 | `tools` | Builds the player and animation data, and path traces the light in each stadium (`npm run bake`, needed only after changing `src/render/arena.ts`) |

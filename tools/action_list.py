@@ -30,8 +30,11 @@ def out(name,root,G,c,kind,sc=1,tail=0,noclean=False,y=None,r=None):
     ACT.append((name,kind,c,f.round(2),round(float(P[0][c][1]),2),root,G))
 ACT=[]
 PRE,POST=34,46
-def kick(tag,src,f,kind,open_=0,lean=0,low=0,follow=1,sc=(1,),lat=.3,fwd=.36,h=.10,arms=0,across=0,pre=PRE,post=POST,tail=14):
-    """captured strike, re-aimed. open_: turn the leg out for the inside of the boot; follow: size of the follow-through; low: smaller backswing"""
+def kick(tag,src,f,kind,open_=0,lean=0,low=0,follow=1,sc=(1,),lat=.22,fwd=.32,h=.10,arms=0,across=0,pre=PRE,post=POST,tail=14,d=0,p=None,hips=.45,give=0):
+    """captured strike, re-aimed. open_: turn the leg out for the inside of the boot; follow: size of the follow-through; low: smaller backswing;
+    d: where the ball goes, degrees off straight ahead, positive across the body; the hips turn part of the way and the swing the rest; p: how hard it looks, 0 to 1;
+    give: a first touch, the boot drawing back this far with the ball instead of swinging through it"""
+    dr=np.radians(d)
     a=max(0,f-pre);r0,G0=cut(src,a,f+post);n=len(r0);c=f-a;t=(np.arange(n)-c)/FPS
     # square the body up to the ball, then steer the boot through it
     hy=YAWF(G0)[c];iy=RY(np.full(n,-hy));o=r0[c]*[1,0,1];r0=iy.apply(r0-o);G0=[iy*g for g in G0]
@@ -40,21 +43,39 @@ def kick(tag,src,f,kind,open_=0,lean=0,low=0,follow=1,sc=(1,),lat=.3,fwd=.36,h=.
         if lean:G=turn(G,1,[1,0,0],-lean*bump_(t,.03,.22,.25))
         if across:G=turn(G,1,[0,1,0],across*bump_(t,.12,.2,.3))
         if arms:G=turn(G,6,[0,0,1],arms*bump_(t,-.02,.22,.3))
-        P=gfk(root,G);ank=P[19].copy();tgt=ank.copy()
+        P=gfk(root,G);pl=P[15].copy();pf=G[15]
+        if dr:w=bump_(t,.02,.26,.3)*dr*hips;G=turn(G,0,[0,1,0],w);G=turn(G,2,[0,1,0],-.55*w);P=gfk(root,G)
+        ank=P[19].copy();tgt=ank.copy()
         if low:w=ramp_(-t,.02,.16)*low;tgt+=((P[17]+[0,-.78,0])-ank)*w[:,None]*[.3,.35,.55]
-        if follow<1:w=ramp_(t,.03,.16)*(1-follow)*(1-ramp_(t,.3,.62));base=P[17]+RY(YAWF(G)).apply([0,-.72,.32]);tgt+=(base-tgt)*w[:,None]
+        if follow<1:w=ramp_(t,.03,.16)*(1-follow)*(1-ramp_(t,.3,.62));base=P[17]+RY(YAWF(G)).apply([.32*np.sin(dr),-.72,.32*np.cos(dr)]);tgt+=(base-tgt)*w[:,None]
         mid=(P[19][c]+P[20][c])/2;want=np.array([-lat,h,fwd]);tgt+=(want-mid)[None]*bump_(t,0,.16,.16)[:,None];fg=G[19]
-        if open_:w=open_*bump_(t,0,.2,.22);G=turn(G,17,[0,1,0],-w*.45);fg=Ro.from_rotvec(np.c_[0*w,-w,0*w])*G[19]
+        # swing the path of the boot round the ball until it travels the way the ball will go
+        v=tgt[c+1]-tgt[c-1];fix=np.arctan2(np.sin(dr-np.arctan2(v[0],v[2])),np.cos(dr-np.arctan2(v[0],v[2])));wr=bump_(t,0,.2,.24)*(0 if give else fix);tgt=tgt[c]+RY(wr).apply(tgt-tgt[c]);fg=RY(wr)*fg
+        if give:tgt=tgt-np.array([np.sin(dr),-.1,np.cos(dr)])[None]*(give*ramp_(t,0,.14)*(1-ramp_(t,.2,.4)))[:,None]
+        op=open_*np.interp(np.degrees(dr),[-45,-20,0,60],[-.35,.25,1,1.05])
+        if open_:w=op*bump_(t,0,.2,.22);G=turn(G,17,[0,1,0],-w*.45);fg=RY(wr)*Ro.from_rotvec(np.c_[0*w,-w,0*w])*G[19]
         # settle the hips so the striking leg truly reaches, plant foot unmoved
-        R_=.965*(np.linalg.norm(OFF[14])+np.linalg.norm(OFF[15]));P=gfk(root,G);d=tgt-P[17];need=gf(np.clip(-d[:,1]-np.sqrt(np.maximum(R_*R_-d[:,0]**2-d[:,2]**2,.05)),0,.2)*bump_(t,0,.14,.12),2.5)*1.25;pl=P[15].copy();pf=G[15];root=root.copy();root[:,1]-=need;G=ik(root,G,0,pl,pf)
-        G=ik(root,G,1,tgt,fg);out(f'{tag}x{s}',root,G,c,kind,1,tail)
+        R_=.965*(np.linalg.norm(OFF[14])+np.linalg.norm(OFF[15]));P=gfk(root,G);d=tgt-P[17];need=gf(np.clip(-d[:,1]-np.sqrt(np.maximum(R_*R_-d[:,0]**2-d[:,2]**2,.05)),0,.2)*bump_(t,0,.14,.12),2.5)*1.25;root=root.copy();root[:,1]-=need;G=ik(root,G,0,pl,pf)
+        G=ik(root,G,1,tgt,fg);out(f'{tag}x{s}',root,G,c,kind,1,tail);CL[-1]['d']=round(float(np.degrees(dr)));CL[-1]['p']=p if p is not None else .7
 S1=(.75,1.25,1.8)
-for i,(s,f) in enumerate((('10_05',149),('10_03',68),('10_06',204),('74_03',107))):kick(f'pass{i}',s,f,'pass',open_=1.05,low=.75,follow=.45,sc=S1,lat=.24,fwd=.34,tail=9)
-for i,(s,f) in enumerate((('10_02',175),('10_06',204),('11_01',202),('74_04',80))):kick(f'shot{i}',s,f,'shot',sc=(.9,1.35,1.9),lat=.3,fwd=.36,lean=-.08 if i<3 else 0,arms=.25,tail=15)
-for i,(s,f) in enumerate((('10_06',204),('11_01',202))):kick(f'finesse{i}',s,f,'finesse',open_=.8,low=.2,follow=.85,sc=(.9,1.4,1.9),lat=.3,across=.35,arms=.35,tail=15)
-for i,(s,f) in enumerate((('74_06',85),('74_03',107))):kick(f'chip{i}',s,f,'chip',low=.55,follow=.35,lean=.16,sc=(.9,1.6),lat=.26,h=.08,tail=12)
-for i,(s,f) in enumerate((('10_03',68),('11_01',202),('10_01',298))):kick(f'lob{i}',s,f,'lob',open_=.35,lean=.18,sc=(.9,1.4,1.9),lat=.3,arms=.3,tail=14)
-for i,(s,f) in enumerate((('74_04',80),('74_05',86))):kick(f'volley{i}',s,f,'volley',lean=.22,lat=.34,fwd=.5,h=.62,sc=(1,1.5),arms=.45,tail=16)
+WAYS=(-42,-20,0,22,46)
+for i,(s,f) in enumerate((('10_05',149),('10_03',68),('10_06',204),('74_03',107))):
+    for d in WAYS:
+        kick(f'pass{i}{d:+}s',s,f,'pass',open_=1.05,low=.85,follow=.3,sc=S1,tail=8,d=d,p=.3,post=38)
+        kick(f'pass{i}{d:+}f',s,f,'pass',open_=.8,low=.35,follow=.8,sc=S1,tail=11,d=d,p=.85,arms=.2)
+for i,(s,f) in enumerate((('10_02',175),('10_06',204),('11_01',202),('74_04',80))):
+    for d in WAYS:kick(f'shot{i}{d:+}',s,f,'shot',sc=(.9,1.35,1.9),lat=.24,fwd=.34,lean=-.08 if i<3 else 0,arms=.25,tail=15,d=d,p=.9)
+for i,(s,f) in enumerate((('10_06',204),('11_01',202))):
+    for d in WAYS:kick(f'finesse{i}{d:+}',s,f,'finesse',open_=.8,low=.2,follow=.85,sc=(.9,1.4,1.9),lat=.24,fwd=.34,across=.35,arms=.35,tail=15,d=d)
+for i,(s,f) in enumerate((('74_06',85),('74_03',107))):
+    for d in(-28,0,30):kick(f'chip{i}{d:+}',s,f,'chip',low=.55,follow=.35,lean=.16,sc=(.9,1.6),lat=.24,fwd=.34,h=.08,tail=12,d=d)
+for i,(s,f) in enumerate((('10_03',68),('11_01',202),('10_01',298))):
+    for d in WAYS:kick(f'lob{i}{d:+}',s,f,'lob',open_=.35,lean=.18,sc=(.9,1.4,1.9),arms=.3,tail=14,d=d)
+for i,(s,f) in enumerate((('74_04',80),('74_05',86))):
+    for d in(-28,0,30):kick(f'volley{i}{d:+}',s,f,'volley',lean=.22,lat=.3,fwd=.44,h=.62,sc=(1,1.5),arms=.45,tail=16,d=d)
+# --- first touches: cushion, across the body, on the turn, outside of the boot ---
+for i,(s,f) in enumerate((('10_05',149),('10_03',68),('74_03',107))):
+    for d,op in((-55,.9),(-25,.5),(0,1.),(35,1.1),(75,1.15)):kick(f'trap{i}{d:+}',s,f,'trap',open_=op,low=1,follow=.05,sc=(.45,.95,1.6),lat=.2 if d<40 else .12,fwd=.33 if d<60 else .28,h=.09,tail=12,d=d,p=.1,give=.1,pre=26,post=32,hips=.35)
 # --- back-heel: a stride with the boot flicked behind ---
 def heel():
     root,G=raw('35_01');root=ground(root,G);P=gfk(root,G);k=None;c0=contacts(P)

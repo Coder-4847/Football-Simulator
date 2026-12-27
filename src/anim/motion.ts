@@ -1,7 +1,7 @@
 import { qrot, qmul, clamp } from '../core/math';
 
 export interface Skeleton { parents: number[]; offsets: Float32Array; rest: number[][] }
-export interface Clip { name: string; start: number; n: number; loop: boolean; tag: string; /** actions: frame of contact, frames of follow-through that must play, height and reach they were made for */ contact?: number; exit?: number; y?: number; r?: number; /** skill moves: entry speed */ v?: number }
+export interface Clip { name: string; start: number; n: number; loop: boolean; tag: string; /** actions: frame of contact, frames of follow-through that must play, height and reach they were made for */ contact?: number; exit?: number; y?: number; r?: number; /** skill moves: entry speed */ v?: number; /** kicks and first touches: degrees off straight ahead the ball goes */ d?: number; /** kicks: how hard it looks, 0 to 1 */ p?: number; /** measured on loading, right-footed: middle of the boot at contact in the body's frame, and how the boot is travelling past the body */ at?: [number, number, number]; boot?: [number, number] }
 export const NJ = 21, FEAT = 27, TRAJ = [12, 24, 42] as const; // frames ahead at 60 fps: 0.2 s, 0.4 s, 0.7 s
 export const J = { hips: 0, spine: 1, chest: 2, neck: 3, head: 4, upL: 13, legL: 14, footL: 15, toeL: 16, upR: 17, legR: 18, footR: 19, toeR: 20 } as const;
 const MIR = [0, 1, 2, 3, 4, 9, 10, 11, 12, 5, 6, 7, 8, 17, 18, 19, 20, 13, 14, 15, 16];
@@ -52,7 +52,7 @@ export class MotionDB {
     for (const c of this.clips) if (c.tag.startsWith('act:')) { const k = c.tag.slice(4), l = this.acts.get(k); if (l) l.push(c); else this.acts.set(k, [c]); }
     this.feat = new Float32Array(n * 2 * FEAT);
     this.buildFeatures();
-    const ids: number[] = [];
+    this.strikes(); const ids: number[] = [];
     for (const c of this.clips) if (!c.tag.startsWith('act:')) for (let f = 0; f < (c.loop ? c.n : c.n - 16); f += 2) ids.push(c.start + f);
     const k = ids.length; for (let i = 0; i < k; i++) ids.push(ids[i]! + n);
     this.ids = Int32Array.from(ids);
@@ -61,6 +61,10 @@ export class MotionDB {
     ids.forEach((id, i) => { const b = ((i / B) | 0) * FEAT; for (let d = 0; d < FEAT; d++) { const v = this.feat[id * FEAT + d]!; if (v < this.lo[b + d]!) this.lo[b + d] = v; if (v > this.hi[b + d]!) this.hi[b + d] = v; } });
   }
 
+  private strikes(): void {
+    const p = newPose(), P = new Float32Array(NJ * 3), G = new Float32Array(NJ * 4), r = new Float32Array(3), mid = (f: number): [number, number, number] => { this.sample(f, 0, p); fk(this.sk, p, P, G); return [0, 1, 2].map((k) => (P[J.footR * 3 + k]! + P[J.toeR * 3 + k]!) / 2) as [number, number, number]; };
+    for (const c of this.clips) if (c.contact !== undefined && c.contact > 1 && c.contact < c.n - 2) { const f = c.start + c.contact, a = mid(f - 1), b = mid(f + 1); c.at = mid(f); this.rootVel(f, r); c.boot = [((b[0] - a[0]) * this.fps) / 2 + r[2]! * c.at[2], ((b[2] - a[2]) * this.fps) / 2 - r[2]! * c.at[0]]; }
+  }
   clip(id: number): Clip { return this.clips[this.clipOf[id % this.frames]!]!; }
   /** frame `d` steps later in the same clip (wrapping loops, clamping one-shots) */
   step(id: number, d: number): number {
@@ -70,6 +74,9 @@ export class MotionDB {
   remaining(id: number): number { const c = this.clip(id); return c.loop ? 1e9 : c.start + c.n - 1 - (id % this.frames); }
   /** root velocity in the character frame: sideways, forward, yaw rate */
   rootVel(id: number, o: Float32Array): void { const f = (id % this.frames) * 3, s = id >= this.frames ? -1 : 1; o[0] = this.root[f]! * s; o[1] = this.root[f + 1]!; o[2] = this.root[f + 2]! * s; }
+  /** how the root is speeding up in the body's frame: sideways, forward */
+  rootAcc(id: number, o: Float32Array): Float32Array { const a = this.step(id, -4), b = this.step(id, 4), c = this.clip(id), n = c.loop ? 8 : Math.max(1, b - a), A = this.acc; this.rootVel(a, A); const x = A[0]!, z = A[1]!; this.rootVel(b, A); const dx = ((A[0]! - x) * this.fps) / n, dz = ((A[1]! - z) * this.fps) / n; this.rootVel(id, A); o[0] = dx + A[1]! * A[2]!; o[1] = dz - A[0]! * A[2]!; return o; }
+  private acc = new Float32Array(3);
   inContact(id: number, right: number): boolean { const m = id >= this.frames; return this.contact[(id % this.frames) * 2 + (m ? 1 - right : right)]! > 0; }
 
   /** pose at a fractional frame */
@@ -87,9 +94,13 @@ export class MotionDB {
     if (m) out.hip[0]! *= -1;
   }
 
+  /** middle of each boot in the body's frame, left then right, for every captured frame */ private mids!: Float32Array;
+  /** sideways, height and forward of a boot at a frame */
+  boot(id: number, right: number, o: Float32Array | number[]): void { const m = id >= this.frames, k = (id % this.frames) * 6 + (m ? 1 - right : right) * 3; o[0] = m ? -this.mids[k]! : this.mids[k]!; o[1] = this.mids[k + 1]!; o[2] = this.mids[k + 2]!; }
+
   private buildFeatures(): void {
-    const n = this.frames, F = this.feat, pose = newPose(), P = new Float32Array(NJ * 3), G = new Float32Array(NJ * 4), feet = new Float32Array(n * 6), rv = new Float32Array(3);
-    for (let f = 0; f < n; f++) { this.sample(f, 0, pose); fk(this.sk, pose, P, G); for (let k = 0; k < 3; k++) { feet[f * 6 + k] = P[J.toeL * 3 + k]!; feet[f * 6 + 3 + k] = P[J.toeR * 3 + k]!; } }
+    const n = this.frames, F = this.feat, pose = newPose(), P = new Float32Array(NJ * 3), G = new Float32Array(NJ * 4), feet = new Float32Array(n * 6), mids = (this.mids = new Float32Array(n * 6)), rv = new Float32Array(3);
+    for (let f = 0; f < n; f++) { this.sample(f, 0, pose); fk(this.sk, pose, P, G); for (let k = 0; k < 3; k++) { feet[f * 6 + k] = P[J.toeL * 3 + k]!; feet[f * 6 + 3 + k] = P[J.toeR * 3 + k]!; mids[f * 6 + k] = (P[J.toeL * 3 + k]! + P[J.footL * 3 + k]!) / 2; mids[f * 6 + 3 + k] = (P[J.toeR * 3 + k]! + P[J.footR * 3 + k]!) / 2; } }
     for (let f = 0; f < n; f++) {
       const o = f * FEAT, c = this.clip(f); let x = 0, z = 0, a = 0, id = f, t = 0;
       for (let s = 1; s <= TRAJ[2]; s++) {

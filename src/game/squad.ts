@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bodyOf } from '../anim/body';
 import { Animator } from '../anim/animator';
 import { J, NJ, type MotionDB } from '../anim/motion';
 import { angDiff, lerp } from '../core/math';
@@ -51,7 +52,7 @@ export class Squad {
   update(w: World, k: number, dt: number, step: (speed: number, me: boolean) => void): void {
     for (let i = 0; i < this.n; i++) {
       const a: Actor = w.actors[i]!; this.vis[i] = a.active ? 1 : 0; if (!a.active) continue; const v = this.list[i]!, p = v.prev, o = v.view; o.x = lerp(p.x, a.x, k); o.z = lerp(p.z, a.z, k); o.vx = lerp(p.vx, a.vx, k); o.vz = lerp(p.vz, a.vz, k); o.face = p.face + angDiff(a.face, p.face) * k; o.energy = a.energy;
-      v.anim.update(o, a.skill, a.move, dt, { act: a.act, tap: a.tap, ready: a.keeper || w.holder === a.id, hold: (w.holder === a.id && !a.toss) || a.down !== null }); a.swing = v.anim.swing; v.sweat += (1 - a.energy - v.sweat) * dt * 0.05; v.model.update(v.anim, o.vx, o.vz, Math.min(1, v.sweat * 1.6), dt);
+      v.anim.update(o, a.skill, a.move, dt, bodyOf(w, a, a.keeper || w.holder === a.id, (w.holder === a.id && !a.toss) || a.down !== null)); a.steps = v.anim.steps; v.sweat += (1 - a.energy - v.sweat) * dt * 0.05; v.model.update(v.anim, o.vx, o.vz, Math.min(1, v.sweat * 1.6), dt);
       const s = Math.hypot(o.vx, o.vz); for (let f = 0; f < 2; f++) { const q = v.anim.planted[f]!; if (q && !v.planted[f] && s > 0.8) step(s, i === w.controlled); v.planted[f] = q; }
     } this.refs.update(w, dt);
   }
