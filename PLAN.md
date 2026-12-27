@@ -1,4 +1,4 @@
-# 3D football game: six-stage plan
+# 3D football game: eight-stage plan
 
 **Goal:** a playable 3D football game in the browser that feels like EA FC: broadcast camera, controller first, weighty players, semi-assisted passing and shooting, skill moves, and animation that flows. It ships at https://coder-4847.github.io/Football-Simulator/.
 
@@ -164,6 +164,91 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 **Measured:** 105 automated tests pass. Kick Off, Tournament, Settings and button changes were driven from start to finish with simulated controllers only, including two at once. Crowd level roughly doubles near goal and doubles again for a goal, without clipping. The resolution drops to as little as 55% when frames run late and climbs back when they do not.
 
 **Good to know:** two players share one broadcast camera, so an arrow at the edge of the screen shows a player who is out of the picture. In a tournament the second player can only join your team. A cup match you leave early is not counted and can be played again. **Not checked:** a physical controller, how the sound comes across by ear, and frame rate on a real graphics card.
+
+## Stage 7: Passing, through balls and shooting (planned)
+
+**What I measured in the current build** (scripted player, default Semi assist):
+
+| Test | Result | Cause |
+|---|---|---|
+| Through ball to an unmarked runner, run and sprint held after the pass | Reached 0–4% of the time | A pushed stick overrides the run to the ball, so the runner sprints away from it |
+| The same ball, stick released | Reached 100% | The aim is usable. The hand-over to the receiver is what breaks it |
+| Normal pass to an unmarked runner, sprint held / released | 2–25% / 73–100% | Same cause |
+| Through ball over 20 m | Leaves at 8 m/s, takes 3.4 s | It is weighted to die at the runner's feet, so defenders get there first |
+| Lobbed through ball | The runner is usually standing still when it arrives | It drops short of the run |
+| Aim assist | Hits its 10° limit on about half of passes to a runner | The limit is measured from where you point, not from where the run is going |
+| Shots from 11 to 27 m at an empty goal | All in for a hold of up to 0.5 s | Unhurried shots are nearly identical and carry almost no risk |
+| Shots against a keeper | 11 m: always a goal from a 0.35 s hold. 27 m: always saved up to 0.35 s | Pace and keeper reach are out of balance with distance |
+| Button release to ball leaving | About 0.25 s | Fixed wind-up, even for a short pass |
+
+**Receiving**
+- The receiver runs onto the pass while you hold sprint. Your stick shapes the run and chooses the first touch. A clear push away from the ball still breaks off.
+- Receivers come to meet a slow ball, take a fast one in stride, and shape their body before it arrives.
+
+**Through balls, rebuilt**
+- Choose the run first, then the spot: search along each run for a point the runner reaches before any defender or the keeper, while staying onside.
+- Pointing at the runner or at the space both work. Assist steers towards that spot, still with a firm limit, and power sets how far ahead it goes.
+- Pressing through sends the runner at once. The ball travels faster, is met at running speed, and can bend around a defender. The lobbed version drops over the line and into stride.
+- If no run is on, it becomes a sensible pass into space, never a ball to nobody.
+
+**Passing**
+- Power covers the distances you actually use, with finer control for short passes. Short passes leave faster.
+- Choosing the target weighs who is open and moving, not only who is closest to the stick. A marker shows who the pass is meant for while you hold the button.
+- Three clear assist levels stay. Semi still never locks on.
+
+**Shooting**
+- Stick picks the corner, power picks height and pace, with a wider useful range. Distance, balance, pressure and weak foot matter visibly.
+- Separate feel for placed, driven, finesse, chip, volley and first-time shots, including dip and swerve.
+- Keepers retuned by distance, so close shots can be saved and good long ones can go in.
+
+**Computer teams** get the same passes. They will also shoot more: they managed one shot in two short test matches.
+
+**You can play:** everything above in matches, plus a through-ball drill in Training.
+
+**Must pass** (Semi assist, sprint held):
+- Unmarked runner reached by at least 90% of normal and through passes, and still moving at 6 m/s or more for through balls.
+- With an open lane in a match, at least 80% of normal passes and 60% of through balls completed.
+- A 20 m through ball arrives in under 2.2 s. A short pass leaves within 0.15 s of release.
+- Unpressured shots from 16 m go in 25–45% of the time against a good keeper, falling steadily with distance and pressure.
+- Assist never turns the ball past its stated limit, tested over 10,000 passes.
+
+## Stage 8: Animation that matches the play (planned)
+
+**What I measured in the current build:**
+
+| Test | Result | Cause |
+|---|---|---|
+| Ball direction against body direction in a kick | Typically 36° apart, up to about 60° | Kicks are chosen by running speed and pose. The direction of the pass is never considered |
+| Ball direction against the swing of the boot | Typically about 50° apart | Same, so the leg swings one way and the ball leaves another |
+| Leg bent away from its recording to reach the ball | Kicks 19 cm, dribble touches 41 cm, worst tenth over 80 cm | Too few clips for where the ball really is |
+| Variety | 12 pass clips are 4 recordings at 3 speeds. Shots are also 4 recordings | Everyone strikes the ball alike |
+| Fast running | 8 seconds of sprint footage. Clips switch 4 times a second | Fast play is stitched from slower runs, which reads as jitter |
+
+**Kicking**
+- Build a full family of kicks for each foot: ahead, across the body, outside, to the side and behind, for soft, firm and full power.
+- Choose by direction, foot, ball position and height, then turn hips and shoulders towards the target.
+- Fit the last two steps so the standing foot lands beside the ball. Follow-through matches the power, then flows into the next stride.
+
+**Ball at the feet**
+- Line up strides and touches, so the foot goes to the ball as part of a step rather than reaching for it.
+- More first touches: cushion, across the body, on the turn, and off the outside of the boot.
+
+**Movement**
+- New sprint, start, stop, cut and turn clips, fewer switches, and lean that follows the turn.
+- Limit turning and braking to what the clips can show, without losing response.
+- Heads and shoulders follow the ball, and players brace, reach and recover on contact.
+
+**Review by eye as well as by number:** frame-by-frame strips of every kick, touch and turn, from the match camera and up close, before and after.
+
+**Must pass:**
+- Boot swing within 20° of the ball's direction and body within 35° for 90% of kicks, except deliberate backheels and flicks.
+- Typical leg bend under 8 cm for kicks and 15 cm for touches.
+- At most 2.5 clip switches a second, with no new foot sliding, and the boot still within 5 cm of the ball in kicks.
+- Stick response stays under 100 ms, and Stage 7's passing numbers still hold.
+
+**Limit to expect:** there is still very little free football motion capture, so many of the new kicks will be edited or hand-built from the recordings we have. They should match the play, but they will not reach FC's captured quality.
+
+**Final step:** publish, check a full match on the live site, and send you the link.
 
 ---
 
