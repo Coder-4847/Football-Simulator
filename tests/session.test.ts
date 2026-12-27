@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { crossed, COURSES } from '../src/game/courses';
-import { Attack, Finishing, FreePlay, hero, Passing, type Session } from '../src/game/session';
-import { newPad, World, type Pad } from '../src/sim/world';
+import { Attack, Behind, Finishing, FreePlay, hero, Passing, type Session } from '../src/game/session';
+import { newPad, World, type Actor, type Pad } from '../src/sim/world';
 
 const DT = 1 / 120;
 function run(s: Session, secs: number, play: (w: World, t: number) => Partial<Pad>, seed = 3): { w: World; notes: string[]; t: number; ev: Record<string, number> } {
@@ -23,6 +23,10 @@ describe('training modes', () => {
   it('finishing always reaches the end', () => { for (const play of [striker, (): Partial<Pad> => ({})]) { const s = new Finishing(), r = run(s, 150, play); console.log('finishing', s.result?.score, 'in', r.t.toFixed(0), 's', count(r.notes)); expect(s.result).not.toBeNull(); } });
   it('passing: aiming at the lit player scores', () => {
     const s = new Passing(), r = run(s, 60, (w, t) => { const a = w.me, m = w.actors[s.lit!]!; if (w.owner !== a.id || a.id === s.lit) return {}; const d = Math.atan2(m.x - a.x, m.z - a.z); return { mx: Math.sin(d) * 0.9, mz: Math.cos(d) * 0.9, pass: t % 0.7 < 0.2 }; }); console.log('passing', s.result?.score, count(r.notes)); expect(s.result).not.toBeNull(); expect(s.score).toBeGreaterThan(200);
+  });
+  it('in behind: through balls beat the back line and it always ends', () => {
+    const play = (bad: boolean) => (w: World): Partial<Pad> => { const a = w.me; if (a.id !== 0) return w.owner === a.id ? striker(w, 1) : { mx: 1, sprint: true }; if (bad) return {}; const room = (q: Actor): number => Math.min(...w.actors.filter((o) => o.team === 1 && !o.keeper).map((o) => Math.abs(o.z - q.z))), m = room(w.actors[1]!) > room(w.actors[2]!) ? w.actors[1]! : w.actors[2]!, d = Math.atan2(m.x + 5 - a.x, m.z - a.z); return { mx: Math.sin(d), mz: Math.cos(d), through: (a.charge?.t ?? 0) < 0.35 }; };
+    for (const bad of [false, true]) { const s = new Behind(), r = run(s, 170, play(bad)); console.log('in behind', s.result?.score, 'in', r.t.toFixed(0), 's', count(r.notes)); expect(s.result).not.toBeNull(); if (bad) expect(s.score).toBe(0); else expect(s.score).toBeGreaterThan(900); }
   });
   it('free training gives the ball back after it leaves the pitch', () => { const s = new FreePlay(), r = run(s, 30, (w, t) => (t < 8 ? { mx: 1, sprint: true, pass: t % 2 < 0.5 } : {})); expect(r.w.dead).toBe(false); });
   it('dribble slalom can be finished with the ball and its medals are fair', () => {

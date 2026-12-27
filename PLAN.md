@@ -165,9 +165,9 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 
 **Good to know:** two players share one broadcast camera, so an arrow at the edge of the screen shows a player who is out of the picture. In a tournament the second player can only join your team. A cup match you leave early is not counted and can be played again. **Not checked:** a physical controller, how the sound comes across by ear, and frame rate on a real graphics card.
 
-## Stage 7: Passing, through balls and shooting (planned)
+## Stage 7: Passing, through balls and shooting (done)
 
-**What I measured in the current build** (scripted player, default Semi assist):
+**What I measured before this stage** (scripted player, default Semi assist):
 
 | Test | Result | Cause |
 |---|---|---|
@@ -211,6 +211,24 @@ The receiver moves to meet the pass. The ball never curves to find them. Assiste
 - A 20 m through ball arrives in under 2.2 s. A short pass leaves within 0.15 s of release.
 - Unpressured shots from 16 m go in 25–45% of the time against a good keeper, falling steadily with distance and pressure.
 - Assist never turns the ball past its stated limit, tested over 10,000 passes.
+
+**Measured** (scripted player, Semi, sprint held):
+
+| Test | Before | Now |
+|---|---|---|
+| Unmarked runner reached, normal pass / through ball | 2–25% / 0–4% | 100% / 100% |
+| Runner's speed when a through ball arrives | mostly not reached | 7.3–7.7 m/s; lobbed 6.8–7.1 m/s |
+| Open lane in a match, normal passes completed | 61% | 85% of 476 passes |
+| Open lane in a match, through balls completed | 0 of 11 | 79% of 102 balls |
+| 20 m through ball arrives | 3.4 s | 1.6 s |
+| Short pass, release to ball leaving | about 0.25 s | 0.12 s standing or jogging, 0.16–0.2 s at a sprint |
+| Shots with no pressure from 8 / 12 / 16 / 21 / 27 m, good keeper | 96 / 86 / 34 / 33 / 23% | 74 / 61 / 38 / 31 / 16% |
+| The same shots with a defender close | not measured | 54 / 29 / 26 / 10 / 3% |
+| Computer v computer, shots in 16 three-minute halves | 69 | 109 |
+
+Assist stayed inside its limit in 10,000 ground passes and 10,000 through balls. 113 automated tests pass.
+
+**Good to know:** to reach a runner, Semi now turns a normal pass by up to 16° (it was 10°) and a through ball by up to 24°. The shot limit is still 5°. Curling a ball round a defender is rare: the pass finder only does it when no straight ball is safe. **Not checked:** a physical controller, and how the new weight of pass feels to a person.
 
 ## Stage 8: Animation that matches the play (planned)
 

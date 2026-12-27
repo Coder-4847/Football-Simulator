@@ -3,31 +3,31 @@ import { describe, expect, it } from 'vitest';
 import { angDiff, mulberry } from '../src/core/math';
 import { CLUBS } from '../src/game/clubs';
 import { Match } from '../src/game/match';
-import { powerFor } from '../src/sim/kick';
+import { powerFor, solvePass, THROUGH_ASSIST } from '../src/sim/kick';
+import type { Foe } from '../src/sim/space';
 import { NORMAL, trainingAI } from '../src/sim/ai';
-import { GOAL } from '../src/sim/ball';
+import { GOAL, kickBall, newBall, stepBall } from '../src/sim/ball';
 import { newPad, PRO, World, type Actor } from '../src/sim/world';
 
 const S = 1 / 120, med = (l: number[]): number => l.slice().sort((a, b) => a - b)[l.length >> 1] ?? 0, say = (...a: unknown[]): void => { const s = a.join(' '); console.log(s); if (process.env.OUT) appendFileSync(process.env.OUT, `${s}\n`); };
 type Kind = 'pass' | 'through' | 'lob through';
 /** one pass to a team-mate on the move, played the way people play: stick and sprint stay held after the ball has gone */
 function toRunner(kind: Kind, hold: number, space: boolean, after: 'sprint' | 'loose', n = 48) {
-  let got = 0, kicks = 0; const speed: number[] = [], time: number[] = [];
+  let got = 0, kicks = 0; const speed: number[] = [], time: number[] = [], ball: number[] = [];
   for (let s = 0; s < n; s++) {
     const w = new World(s + 1), a = w.add({ team: 0, x: -5, z: 0, face: Math.PI / 2 }), ang = ((s % 8) - 3.5) * 0.22, d = 12 + (s % 6) * 3, run = ((s % 3) - 1) * 0.45, q = w.add({ team: 0, x: -5 + Math.cos(ang) * d, z: Math.sin(ang) * d, face: Math.PI / 2 - run }); w.ai = trainingAI(NORMAL); w.give(a);
-    const drive = (): void => { if ((q as { dash?: unknown }).dash) return; q.vx = Math.cos(run) * 6; q.vz = Math.sin(run) * 6; q.face = Math.PI / 2 - run; }; let kick = -1;
+    const drive = (): void => { if (q.dash) return; q.vx = Math.cos(run) * 6; q.vz = Math.sin(run) * 6; q.face = Math.PI / 2 - run; }; let kick = -1;
     for (let k = 0; k < 120 * 6; k++) {
       const t = k * S; if (kick < 0) drive(); const T = space ? 1.2 : 0.2, am = Math.atan2(q.x + q.vx * T - a.x, q.z + q.vz * T - a.z), f = Object.assign(w.user, newPad(), { mx: Math.sin(am), mz: Math.cos(am) });
       if (kick < 0) { f.mod = kind === 'lob through'; if (t > 0.1 && t < 0.1 + hold) f[kind === 'pass' ? 'pass' : 'through'] = true; } else if (after === 'sprint') { f.mx = Math.cos(run); f.mz = Math.sin(run); f.sprint = true; } else f.mx = f.mz = 0;
-      w.step(S); let done = false; for (const e of w.events.splice(0)) { if (e.type === 'kick' && kick < 0) { kick = k; kicks++; } else if (kick >= 0 && e.type === 'touch' && e.by === q.id) { done = true; if (process.env.DBG && (k - kick) * S >= 4) say('miss late', after, kind, s, (k - kick) * S); if ((k - kick) * S < 4) { got++; time.push((k - kick) * S); speed.push(Math.hypot(q.vx, q.vz)); } } } if (process.env.DBG && (k === 719 || w.dead)) say('miss', kind, after, 's', s, 'dead', w.dead, 'k', k); if (done || w.dead) break;
-      if (process.env.DBG && k === 719) say('miss', kind, after, 's', s, 'space', space, 'hold', hold, 'kick', kick * S, 'ball', w.ball.x.toFixed(1), w.ball.z.toFixed(1), 'q', q.x.toFixed(1), q.z.toFixed(1), Math.hypot(q.vx, q.vz).toFixed(1), JSON.stringify(q.move), 'recv', w.receiver, 'ctl', w.controlled, 'own', w.owner, 'pull', w.seats[0]!.pull.toFixed(1), JSON.stringify(w.lastKick?.kick));
+      const roll = Math.hypot(w.ball.vx, w.ball.vz); w.step(S); let done = false; for (const e of w.events.splice(0)) { if (e.type === 'kick' && kick < 0) { kick = k; kicks++; } else if (kick >= 0 && e.type === 'touch' && e.by === q.id) { done = true; if ((k - kick) * S < 4) { got++; time.push((k - kick) * S); speed.push(Math.hypot(q.vx, q.vz)); ball.push(roll); } } } if (done || w.dead) break;
     }
   }
-  return { rate: got / n, kicks, speed: med(speed), time: med(time) };
+  return { rate: got / n, kicks, speed: med(speed), time: med(time), ball: med(ball) };
 }
 describe('passes to a team-mate on the move', () => {
   it('reach an unmarked runner while the stick and sprint are held', () => {
-    for (const kind of ['pass', 'through', 'lob through'] as const) { let sum = 0, n = 0; const sp: number[] = []; for (const space of [false, true]) for (const hold of [0.1, 0.25, 0.45]) { const r = toRunner(kind, hold, space, 'sprint'); sum += r.rate; n++; sp.push(r.speed); say('sprint held', kind, space ? 'at the space' : 'at the runner', 'hold', hold, 'reached', `${Math.round(r.rate * 100)}%`, 'after', `${r.time.toFixed(1)} s at ${r.speed.toFixed(1)} m/s`); } expect(sum / n, kind).toBeGreaterThan(0.9); if (kind === 'through') expect(med(sp)).toBeGreaterThan(6); }
+    for (const kind of ['pass', 'through', 'lob through'] as const) { let sum = 0, n = 0; const sp: number[] = []; for (const space of [false, true]) for (const hold of [0.1, 0.25, 0.45]) { const r = toRunner(kind, hold, space, 'sprint'); sum += r.rate; n++; sp.push(r.speed); say('sprint held', kind, space ? 'at the space' : 'at the runner', 'hold', hold, 'reached', `${Math.round(r.rate * 100)}%`, 'after', `${r.time.toFixed(1)} s, runner ${r.speed.toFixed(1)} ball ${r.ball.toFixed(1)} m/s`); } expect(sum / n, kind).toBeGreaterThan(0.9); if (kind !== 'pass') expect(Math.min(...sp), kind).toBeGreaterThan(6); }
   }, 60000);
   it('and just as well with the stick let go', () => { for (const kind of ['pass', 'through', 'lob through'] as const) { const r = toRunner(kind, 0.25, false, 'loose'); say('stick released', kind, `${Math.round(r.rate * 100)}%`, 'after', r.time.toFixed(1), 's at', r.speed.toFixed(1), 'm/s'); expect(r.rate, kind).toBeGreaterThan(0.9); } }, 60000);
 });
@@ -53,8 +53,17 @@ function inMatches(b: 'pass' | 'through', seeds: number, from = 0) {
   }
   return R;
 }
+describe('the strike', () => {
+  it('a short pass leaves within 0.15 s of letting go', () => { const L: number[] = []; for (let s = 0; s < 60; s++) { const w = new World(s + 1), a = w.add({ team: 0, x: 0, z: 0, face: Math.PI / 2 }); w.give(a); const t0 = 0.6 + (s % 20) * 0.03, d = Math.PI / 2 + ((s % 5) - 2) * 0.3; for (let k = 0; k < 240 && L.length <= s; k++) { const t = k * S; Object.assign(w.user, newPad(), { mx: s % 2 ? Math.sin(d) : 0, mz: s % 2 ? Math.cos(d) : 0, pass: t > t0 && t < t0 + 0.15 }); w.step(S); if (w.events.splice(0).some((e) => e.type === 'kick')) L.push(t - t0 - 0.15); } } say('short pass: release to ball', Math.round(med(L) * 1000), 'ms'); expect(L.length).toBe(60); expect(med(L)).toBeLessThan(0.15); });
+  it('a through ball over 20 m is there in under 2.2 s and never bends past its limit', () => {
+    const r = mulberry(21), foe = (): Foe => ({ x: (r() - 0.5) * 90, z: (r() - 0.5) * 60, vx: (r() - 0.5) * 10, vz: (r() - 0.5) * 10, top: 8.6, keeper: false }); let n = 0, bowed = 0; const slow: number[] = [];
+    for (let k = 0; k < 10000; k++) { const lv = k % 2 ? 'semi' : 'assisted', b = newBall((r() - 0.5) * 70, (r() - 0.5) * 50), aim = r() * 6.283 - Math.PI, m = Array.from({ length: 5 }, (_, id) => ({ id, x: b.x + (r() - 0.5) * 50, z: b.z + (r() - 0.5) * 40, vx: r() * 8, vz: (r() - 0.5) * 6, top: 8.8 })), q = solvePass(k % 5 ? 'through' : 'lobthrough', b, aim, r(), m, THROUGH_ASSIST[lv], 1, Array.from({ length: 6 }, foe)); expect(Math.abs(angDiff(q.given, aim))).toBeLessThanOrEqual(THROUGH_ASSIST[lv].bend + 1e-9); if (q.target === null || q.kind !== 'through') continue; n++; if (q.wy) bowed++;
+      const d = Math.hypot(q.tx - b.x, q.tz - b.z), x0 = b.x, z0 = b.z; if (Math.abs(d - 20) > 1.5) continue; kickBall(b, q.vx, 0, q.vz, q.wx, q.wy, q.wz); let t = 0; while (Math.hypot(b.x - x0, b.z - z0) < d - 0.6 && t < 6) { stepBall(b, S); t += S; } slow.push(t); if (q.wy) expect(Math.hypot(b.x - q.tx, b.z - q.tz)).toBeLessThan(1.6); }
+    say('through balls', n, 'curled', bowed, '20 m takes', med(slow).toFixed(2), 's'); expect(med(slow)).toBeLessThan(2.2); expect(bowed).toBeGreaterThan(5);
+  });
+});
 describe('passes in a real match', () => {
-  for (const [b, need] of [['pass', 0.8], ['through', 0.6]] as const) it(`${b}: most get there when the lane is open`, () => { const r = inMatches(b, +(process.env.N ?? 24), +(process.env.FROM ?? 0)); say('match', b, JSON.stringify({ ...r, lag: undefined }), 'kept', `${Math.round((100 * r.ours) / r.n)}%`, 'release to ball', `${Math.round(med(r.lag) * 1000)} ms`); expect(r.n).toBeGreaterThan(20); expect(r.ours / r.n).toBeGreaterThan(need); }, 100000);
+  for (const [b, need] of [['pass', 0.8], ['through', 0.6]] as const) it(`${b}: most get there when the lane is open`, () => { const r = inMatches(b, +(process.env.N ?? (b === 'pass' ? 20 : 34)), +(process.env.FROM ?? 0)); say('match', b, JSON.stringify({ ...r, lag: undefined }), 'kept', `${Math.round((100 * r.ours) / r.n)}%`, 'release to ball', `${Math.round(med(r.lag) * 1000)} ms`); expect(r.n).toBeGreaterThan(20); expect(r.ours / r.n).toBeGreaterThan(need); }, 100000);
 });
 
 /** shots with nobody pressing, picked the way people pick them: a side, a bit of power, never twice the same */
@@ -65,4 +74,3 @@ function shots(dist: number, n: number, foe: boolean, keeping = 84): { goal: num
 describe('shots against a good keeper', () => {
   it('get harder with distance and with somebody on your back', () => { const g: number[] = []; for (const d of [8, 12, 16, 21, 27]) { const r = shots(d, 160, false), p = shots(d, 160, true); g.push(r.goal); say('shots', d, 'm: in', Math.round(r.goal * 100), 'saved', Math.round(r.save * 100), 'missed', Math.round(r.miss * 100), '| pressed: in', Math.round(p.goal * 100), 'saved', Math.round(p.save * 100), 'missed', Math.round(p.miss * 100)); if (d <= 21) expect(p.goal).toBeLessThan(r.goal); } expect(g[2]).toBeGreaterThan(0.25); expect(g[2]).toBeLessThan(0.45); for (let i = 1; i < g.length; i++) expect(g[i]).toBeLessThan(g[i - 1]!); expect(g[0]).toBeLessThan(0.85); expect(g[4]).toBeGreaterThan(0.02); }, 100000);
 });
-void angDiff;

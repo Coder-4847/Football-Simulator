@@ -169,9 +169,34 @@ export class School extends Base implements Session {
     this.big = String(Object.values(this.known).reduce((n, b) => n + (b & 1) + ((b >> 1) & 1), 0)); this.small = `of ${TRICKS.length * 2}, both feet`;
   }
 }
+/** Ten runs at a back line. Pick the moment and the space, not the man. */
+export class Behind extends Base implements Session {
+  readonly id = 'behind'; readonly name = 'In behind'; ball = 0; score = 0; private wait = -1; private t = 0; private got = false; private edge = 99; private streak = 0; static readonly BALLS = 10;
+  start(w: World): void {
+    w.clear(); w.laws = true; hero(w, 14, 0, R); for (const [i, z] of [[1, -7], [2, 9]] as const) { const s = SQUAD[i]!; w.add({ team: 0, x: 28, z, face: R, name: s.name, number: s.number, stars: s.stars, skill: s.skill, home: { x: 28, z } }); }
+    RIVALS.slice(0, 3).forEach((s) => w.add({ team: 1, x: 31, z: s.home[1], face: -R, name: s.name, number: s.number, skill: S({ pace: 80, acceleration: 80 }), home: { x: 31, z: s.home[1] } })); guard(w, 74); w.ai = trainingAI(EASY, true); this.next(w);
+  }
+  private next(w: World): void {
+    if (this.ball >= Behind.BALLS) { this.result = { score: this.score, lines: [] }; return; } this.ball++; this.wait = -1; this.t = 0; this.got = false; const r = (n: number): number => (w.rand() - 0.5) * n, s = w.rand() < 0.5 ? -1 : 1, x = 30 + r(5); w.controlled = 0; w.put(w.actors[0]!, x - 17 + r(4), s * (2 + r(12)), R);
+    /* one runner has room, the other is covered */ const c = w.rand() < 0.5 ? -1 : 1; [[-8, 1], [8, 2]].forEach(([z, i]) => { const a = w.actors[i!]!; w.put(a, x - 1.2 + r(1), s * z! + r(3), R); a.home = { x: a.x, z: a.z }; }); [[c * 1, 3], [c * 9, 4], [c * -15, 5]].forEach(([z, i]) => { const a = w.actors[i!]!; w.put(a, x + r(0.6), s * z! + r(3), -R); a.home = { x: a.x, z: a.z }; }); w.put(w.actors[6]!, GOAL.X - 2, 0, -R); w.give(w.actors[0]!);
+  }
+  private over(t: number, text: string, sub?: string): void { this.streak = 0; this.wait = t; this.notes.push({ text, sub, tone: 'bad' }); }
+  step(w: World, dt: number, ev: WorldEvent[]): void {
+    this.t += dt; for (const e of ev) {
+      if (this.wait >= 0) break; if (e.type === 'kick') this.edge = w.line(0);
+      if (e.type === 'kick' && !w.lastKick?.shot && w.receiver !== null && w.actors[w.receiver]!.x > w.line(0) + 0.12) this.over(1.1, 'Offside', 'They went too early');
+      else if (e.type === 'touch' && e.kind === 'first' && e.by < 3 && e.by > 0 && !this.got) { const a = w.actors[e.by]!, v = Math.hypot(a.vx, a.vz), past = a.x > this.edge + 1; this.got = true; if (past) { this.streak++; const p = 100 + (v > 5.5 ? 50 : 0) + (this.streak > 2 ? 50 : 0); this.score += p; this.notes.push({ text: `+${p}`, sub: v > 5.5 ? 'In stride' : 'In behind', tone: 'good' }); } else this.notes.push({ text: 'To feet', sub: 'Aim for the grass beyond them' }); }
+      else if (e.type === 'goal') { this.score += 100; this.wait = 1.3; this.notes.push({ text: '+100', sub: 'Goal', tone: 'good' }); }
+      else if (e.type === 'out') { if (this.got) this.wait = 0.8; else this.over(0.9, 'Out'); } else if ((e.type === 'save' && e.held) || (e.type === 'touch' && w.actors[e.by]!.team === 1 && w.owner === e.by)) { if (this.got) this.wait = 0.9; else this.over(0.9, e.type === 'save' ? 'Keeper got there first' : 'Cut out'); }
+    }
+    if (this.wait < 0 && this.t > (this.got ? 14 : 9)) { if (this.got) this.wait = 0.3; else this.over(0.5, 'Too slow'); } if (this.wait >= 0 && (this.wait -= dt) < 0) this.next(w);
+    this.big = String(this.score); this.small = `Ball <b>${Math.min(this.ball, Behind.BALLS)}/${Behind.BALLS}</b><br>Behind <b>100</b> · goal <b>+100</b>`;
+  }
+}
 export interface Skillgame { id: string; name: string; blurb: string; make: () => Session; gold: number; silver: number; bronze: number }
 export const GAMES: Skillgame[] = [
   { id: 'finishing', name: 'Finishing', blurb: 'Ten balls, one keeper. Corners are worth more.', make: () => new Finishing(), gold: 1600, silver: 1000, bronze: 450 },
-  { id: 'passing', name: 'Passing', blurb: 'Find the lit team-mate for 45 seconds. Streaks pay.', make: () => new Passing(), gold: 700, silver: 450, bronze: 220 },
+  { id: 'passing', name: 'Passing', blurb: 'Find the lit team-mate for 45 seconds. Streaks pay.', make: () => new Passing(), gold: 900, silver: 600, bronze: 300 },
+  { id: 'behind', name: 'In behind', blurb: 'Ten through balls past a back line. One runner is free, one is not.', make: () => new Behind(), gold: 2200, silver: 1600, bronze: 900 },
 ];
 export const award = (g: Skillgame, s: number): 'gold' | 'silver' | 'bronze' | null => (s >= g.gold ? 'gold' : s >= g.silver ? 'silver' : s >= g.bronze ? 'bronze' : null);

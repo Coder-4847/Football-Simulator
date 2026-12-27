@@ -37,7 +37,9 @@ Full 11 v 11 matches for one or two players, a sixteen-club tournament, and trai
 | Change tab in menus | Q and E | LB and RB | L1 and R1 |
 | Pause | Esc | Menu | Options |
 
-Hold a kick button to fill the bar and let go to strike. Aim with the stick: assist only nudges you (at most 10° on passes and 5° on shots). Assisted and Manual are in Settings. Kick, sprint, shield and movement buttons can all be changed under Settings, then Buttons; every hint on screen follows.
+Hold a kick button to fill the bar and let go to strike. Aim with the stick: assist only nudges you. On the default, Semi, it turns a pass by at most 16°, a through ball by at most 24° and a shot by at most 5°; Assisted helps more and Manual not at all (Settings).
+
+While you hold pass or through, a small marker shows who the ball is for, or an arrow at the edge of the screen if they are out of the picture. Holding through also sends the runner and rings the spot they will run onto. Aim at the runner or at the space: both work, and a longer hold plays it further ahead. After the kick keep sprinting; the receiver runs onto the ball. Push clearly away from it to leave it. Kick, sprint, shield and movement buttons can all be changed under Settings, then Buttons; every hint on screen follows.
 
 Skill moves are read from the way your player faces: up is forward, right is to their right. Better players know more of them (one to five stars). The full list is under Controls, then All skill moves; Skill school teaches them one at a time, and `,` and `.` (or D-pad left and right) change the move. After a goal, press a kick button to pick a celebration.
 
@@ -49,7 +51,7 @@ Skill moves are read from the way your player faces: up is forward, right is to 
 
 Difficulty changes how fast and how well opponents think. It never makes them run faster or kick harder.
 
-**Modes:** 11 v 11, 1 v 1 and 3 v 3 on a small pitch, skill school, attack v defence (choose team-mates, defenders and keeper), free training, and six skill games with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
+**Modes:** 11 v 11, 1 v 1 and 3 v 3 on a small pitch, skill school, attack v defence (choose team-mates, defenders and keeper), free training, and seven skill games with medals. Cameras: Tele Broadcast, Broadcast, Co-op, End to End, Pro.
 
 **Stadiums and light:** choose the ground, time of day, weather and your strip before a match. Rain changes the look only, not how the ball rolls.
 
@@ -76,7 +78,7 @@ npm install
 npm run dev
 ```
 
-`npm test` checks kits, stadium data, replays, movement, ball, assist limits, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches the tournament, shoot-outs, two-player control, button changes and animation quality without graphics. `npm run build` makes the production build.
+`npm test` checks kits, stadium data, replays, movement, ball, assist limits, passes and shots in play, kick, tackle and skill contact, stick gestures, the laws of the game, whole matches the tournament, shoot-outs, two-player control, button changes and animation quality without graphics. `npm run build` makes the production build.
 
 ## How it works
 

@@ -115,7 +115,7 @@ export function readShot(w: World, a: Actor, dt: number, level: AiLevel): boolea
   const own = -w.attack(a.team) * GOAL.X, b = w.ball, look = Math.atan2(b.x - a.x, b.z - a.z), inside = -Math.sign(own);
   // is something on its way in?
   const coming = w.owner === null && !w.dead && b.vx * inside < (w.big && w.lastKick?.shot ? -1.5 : -5); if (coming) {
-    a.seen += dt; if (!a.read) { const k = lerp(1.35, 0.8, clamp01((a.skill.keeping - 55) / 40)), g = w.rand() + w.rand() + w.rand() - 1.5; a.read = { delay: level.react * lerp(0.6, 1.5, w.rand()) * k, err: g * (w.big ? 0.55 : 0.85) * k, spring: lerp(0.84, 1.08, w.rand()) }; }
+    a.seen += dt; if (!a.read) { /* from close in the backswing already gives it away */ a.seen += 0.09 * clamp01((16 - Math.abs(b.x - own)) / 8); const k = lerp(1.35, 0.8, clamp01((a.skill.keeping - 55) / 40)), g = w.rand() + w.rand() + w.rand() - 1.5; a.read = { delay: level.react * lerp(0.6, 1.5, w.rand()) * k, err: g * (w.big ? 0.55 : 0.85) * k, spring: lerp(0.84, 1.08, w.rand()) }; }
     if (a.seen > a.read.delay) for (let t = 0; t < 1.6; t += 1 / 60) { const [x, y, z] = w.at(t); if ((x - a.x) * inside > 0.25) continue; if (Math.abs(z) > GOAL.HALF + 0.5 || y > GOAL.H + 0.35) break; const dz = Math.abs(z - a.z), k = 0.12 + dz * 0.2; if (t < k + 0.22) { w.save(a, z, y, Math.max(t, 0.14)); return true; } if (dz > 0.3) { go(a, a.x, z, false, look, 0.15); a.mood.jockey = true; a.mood.sprint = true; a.mood.face = look; return true; } break; }
   } else { a.seen = 0; a.read = null; }
   return false;
