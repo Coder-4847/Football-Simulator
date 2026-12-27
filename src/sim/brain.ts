@@ -2,7 +2,8 @@ import { angDiff, clamp, clamp01, lerp, smooth } from '../core/math';
 import { go, party, patience, readShot, step, type AiLevel } from './ai';
 import { GOAL, rollSpeed } from './ball';
 import { freeMate, keeperRelease, startDuel } from './duels';
-import { arrive as pace } from './kick';
+import { arrive as pace, powerFor as barFor, THROUGH_ASSIST } from './kick';
+import { findSpace } from './space';
 import { FORMATIONS } from './formation';
 import { askTrick, TRICKS } from './tricks';
 import { CHARGE, type Actor, type Button, type World } from './world';
@@ -30,7 +31,7 @@ export const threat = (u: number, v: number): number => 0.75 * xg(u, v) + 0.006 
 
 const near = (w: World, a: Actor, foe: boolean): [Actor | null, number] => { let b: Actor | null = null, d = 99; for (const o of w.actors) if (o.active && o !== a && !o.keeper && !o.down && (o.team !== a.team) === foe) { const e = w.dist(a, o); if (e < d) { d = e; b = o; } } return [b, d]; };
 /** the last line an attacker may stand on, as the attacking team sees it */
-export function offsideLine(w: World, team: number): number { const d = w.attack(team); let a = -99, b = -99; for (const o of w.actors) if (o.active && o.team !== team) { const u = o.x * d; if (u > a) { b = a; a = u; } else if (u > b) b = u; } return Math.max(b, w.ball.x * d, 0); }
+export const offsideLine = (w: World, team: number): number => w.line(team);
 /** chance that a ball along the ground from the ball to (x, z) gets past everybody, and that the team-mate is first to it */
 function laneChance(w: World, a: Actor, x: number, z: number, arrive: number, mate: Actor | null, see: number): number {
   const b = w.ball, dx = x - b.x, dz = z - b.z, l = Math.hypot(dx, dz) || 1, speed = Math.min(27, rollSpeed(l, arrive)) * 0.82; let p = 1; for (const o of w.actors) {
@@ -38,7 +39,7 @@ function laneChance(w: World, a: Actor, x: number, z: number, arrive: number, ma
   }
   if (mate) p *= lerp(0.55, 1, smooth(0.6, 3, Math.min(9, ...w.actors.filter((o) => o.active && o.team !== a.team && !o.keeper).map((o) => Math.hypot(o.x - x, o.z - z))))); return p * Math.exp(-((l / 62) ** 2));
 }
-const powerFor = (b: Button, d: number): number => (b === 'lob' ? clamp((d - 12) / 46, 0.02, 1) : Math.pow(clamp((d - 5) / 41, 0.004, 1), 1 / 1.15));
+const powerFor = (b: Button, d: number): number => barFor(b === 'lob', d);
 /** press a kick button for as long as the distance needs, following a moving target until it is let go */
 function kick(a: Actor, b: Button, power: number, aim: number, o: { to?: number; lead?: number; finesse?: boolean; mod?: boolean } = {}): void { a.press = { b, t: Math.max(0.02, power * CHARGE[b]), aim, ...o }; a.meant = o.to ?? null; }
 
@@ -69,7 +70,7 @@ export class Brain {
     const dir = w.attack(t), b = w.ball, S = this.sides[t], F = FORMATIONS[S.formation]!, all = w.actors.filter((a) => a.active && a.team === t && !a.keeper), user = w.human(t), o = w.owner !== null ? w.actors[w.owner]! : null, h = w.holder !== null ? w.actors[w.holder]! : null, rc = w.receiver !== null ? w.actors[w.receiver]! : null, poss = (o ?? h ?? rc)?.team ?? w.lastTeam, bu = b.x * dir, bv = b.z * dir;
     if (T.had !== (poss === t)) { T.had = poss === t; T.runs.clear(); T.runAt = w.time + 0.25; T.trigger = poss === t ? 0 : bu > 5 ? w.time + 2.4 : 0; }
     // who goes for a ball that nobody has
-    T.chaser = -1; let best = 9; if (!o && !h) { for (const a of all) { if (w.flagged.has(a.id) || a.down) continue; const i = w.intercept(a), e = i.t - (w.receiver === a.id ? 0.35 : 0) - (T.presser === a.id ? 0.1 : 0) + (w.ctl(a.id) ? 0.1 : 0); if (e < best) { best = e; T.chaser = a.id; T.chaseX = i.x; T.chaseZ = i.z; } } }
+    T.chaser = -1; let best = 9; if (!o && !h) { for (const a of all) { if (w.flagged.has(a.id) || a.down) continue; const i = w.onto(a, w.intercept(a)), e = i.t - (w.receiver === a.id ? 0.35 : 0) - (T.presser === a.id ? 0.1 : 0) + (w.ctl(a.id) ? 0.1 : 0); if (e < best) { best = e; T.chaser = a.id; T.chaseX = i.x; T.chaseZ = i.z; } } }
     if (poss === t) this.attack(w, t, T, all, F, S, o ?? h, bu, bv, dir); else this.defend(w, t, T, all, F, S, o, bu, bv, dir, user);
     if (T.chaser >= 0) { const c = w.actors[T.chaser]!; c.duty = { x: T.chaseX, z: T.chaseZ, job: 'chase', urge: 1 }; if (w.receiver === c.id && c.think > 0.12) c.think = 0.12; }
   }
@@ -121,7 +122,7 @@ export class Brain {
   // ---------- one player, no ball ----------
   private duty(w: World, a: Actor, L: Level, T: Mind, look: number): void {
     if (a.off > 0.6 && w.owner !== null) { go(a, a.x, a.z, false, look); } const d = a.duty, far = w.dist(a, d); if (w.flagged.has(a.id)) { go(a, a.x - w.attack(a.team) * 3, a.z, false, look); return; }
-    if (d.job === 'chase') { const i = w.intercept(a, 1.9); go(a, i.x, i.z, i.t < 3 && w.dist(a, i) > 1.2, look, 0.25); return; }
+    if (d.job === 'chase') { const i = w.onto(a, w.intercept(a, 1.9), 1.9); go(a, i.x, i.z, i.t < 3 && w.dist(a, i) > 1.2, look, 0.25); return; }
     if (d.job === 'press' || d.job === 'shadow') { this.press(w, a, L, d.job === 'shadow'); return; }
     const spd = d.urge > 0.95 ? 1.5 : lerp(15, 4.5, d.urge) * lerp(1.7, 1, clamp01((a.energy - 0.2) / 0.5)); go(a, d.x, d.z, far > spd, d.job === 'behind' || d.job === 'third' || d.job === 'overlap' ? null : look, d.job === 'mark' ? 0.4 : 0.9); void T;
   }
@@ -151,7 +152,9 @@ export class Brain {
     for (const o of w.actors) {
       if (!o.active || o.team !== a.team || o === a || o.keeper || o.down || w.rand() > L.vision + 0.1) continue; const ou = o.x * dir, dd = w.dist(a, o); if (dd < 4 || dd > 58 || ou > off + 0.15) continue; const t = 0.5 + dd / 15, x = o.x + o.vx * Math.min(t, 1.3) * 0.85, z = o.z + o.vz * Math.min(t, 1.3) * 0.85, pu = x * dir, pv = z * dir, turn = Math.abs(angDiff(Math.atan2(x - a.x, z - a.z), a.face)), hard = (1 - 0.16 * pr) * (1 - 0.1 * smooth(1.2, 2.8, turn));
       const back = 0.001 * clamp((pu - u) / 10, -2, 2), soft = laneChance(w, a, x, z, pace('ground', dd), o, L.vision), firm = dd > 9 ? laneChance(w, a, x, z, 11.5, o, L.vision) * 0.94 : 0, p = Math.max(soft, firm) * hard; offer(p * (threat(pu, pv) + KEEP) - (1 - p) * loss(pu, pv) + back, () => kick(a, 'pass', powerFor('pass', w.dist(w.ball, { x, z })), 0, { to: o.id, lead: (firm > soft ? 0.35 + dd / 19 : 0.4 + dd / 14) * 0.85, finesse: firm > soft }));
-      const run = o.vx * dir; if (run > 2.6 && ou > u - 4 && dd < 36 && pu > -20) { const lead = 0.55 + dd / 14, rx = o.x + o.vx * lead * 1.0 + dir * 3, rz = o.z + o.vz * lead; if (Math.abs(rx) < 48.5 && Math.abs(rz) < 32) { const lob = dd > 22, p2 = (lob ? 0.62 : laneChance(w, a, rx, rz, 4, null, L.vision)) * hard * smooth(-0.9, 0.9, Math.min(...w.actors.filter((e) => e.active && e.team !== a.team).map((e) => Math.hypot(e.x + e.vx * 0.5 - rx, e.z + e.vz * 0.5 - rz) / (e.keeper ? 6.5 : 7.2))) - Math.hypot(o.x - rx, o.z - rz) / 8.2 + 0.25); offer(p2 * (threat(rx * dir, rz * dir) * 1.12 + KEEP) - (1 - p2) * loss(rx * dir, rz * dir) * 0.8, () => { kick(a, 'through', powerFor('pass', w.dist(w.ball, { x: rx, z: rz })), Math.atan2(rx - a.x, rz - a.z), { mod: lob }); a.meant = o.id; }); } }
+      const run = o.vx * dir; if ((run > 2 || (o.duty.job === 'behind' && ou > off - 5)) && ou > u - 4 && dd < 36 && pu > -25 && ou <= off + 0.1) for (const k of ['through', 'lobthrough'] as const) {
+        const aim = Math.atan2(o.x + o.vx * 0.9 + dir * 3 - w.ball.x, o.z + o.vz * 0.9 - w.ball.z), pw = clamp(0.12 + dd * 0.008, 0.1, 0.5), sp = findSpace(k, w.ball, aim, pw, w.mates(a, true, o.id), THROUGH_ASSIST.assisted, dir, w.foes(a.team)); if (!sp) continue; const pt = sp.odds * hard * (k === 'through' ? 0.92 : 0.62), su = sp.x * dir, sv = sp.z * dir;
+        offer(pt * (threat(su, sv) * 1.15 + KEEP) - (1 - pt) * loss(su, sv) * 0.8, () => { kick(a, 'through', pw, aim, { mod: k === 'lobthrough' }); a.meant = o.id; }); }
       if (dd > 24) { const e = Math.min(9, ...w.actors.filter((r) => r.active && r.team !== a.team).map((r) => Math.hypot(r.x - x, r.z - z))), p3 = lerp(0.1, 0.66, smooth(2, 9, e)) * hard * lerp(1, 0.8, smooth(30, 55, dd)); offer(p3 * (threat(pu, pv) + KEEP) - (1 - p3) * loss(pu, pv) - 0.002, () => kick(a, 'lob', powerFor('lob', dd), 0, { to: o.id, lead: 0.9 })); }
     }
     // cross

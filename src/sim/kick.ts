@@ -1,6 +1,7 @@
 import { FIELD } from './player';
+import { bowed, findSpace, laneOdds, type Foe } from './space';
 import { angDiff, clamp, clamp01, lerp, smooth } from '../core/math';
-import { GOAL, R, rollSpeed, solveFlight, type Ball } from './ball';
+import { GOAL, R, rollRun, rollSpeed, solveFlight, type Ball } from './ball';
 
 /** Everything between "the player pressed a button" and "the ball leaves with this velocity". Pure functions: no randomness here. */
 export type PassKind = 'ground' | 'driven' | 'through' | 'lobthrough' | 'lob' | 'cross';
@@ -10,33 +11,46 @@ export type AssistLevel = 'assisted' | 'semi' | 'manual';
 export interface AssistRule { cone: number; bend: number; close: number }
 const D = Math.PI / 180;
 /** cone: which team-mates count. bend: most the aim can turn. close: share of the power gap that is closed. */
-export const PASS_ASSIST: Record<AssistLevel, AssistRule> = { assisted: { cone: 45 * D, bend: 25 * D, close: 0.85 }, semi: { cone: 30 * D, bend: 10 * D, close: 0.4 }, manual: { cone: 0, bend: 0, close: 0 } };
+export const PASS_ASSIST: Record<AssistLevel, AssistRule> = { assisted: { cone: 45 * D, bend: 28 * D, close: 0.92 }, semi: { cone: 34 * D, bend: 16 * D, close: 0.72 }, manual: { cone: 0, bend: 0, close: 0 } };
+/** a ball into space has further to go from the man to the spot, so it is allowed to turn more. Still a hard limit. */
+export const THROUGH_ASSIST: Record<AssistLevel, AssistRule> = { assisted: { cone: 60 * D, bend: 38 * D, close: 0.85 }, semi: { cone: 45 * D, bend: 24 * D, close: 0.5 }, manual: PASS_ASSIST.manual };
+export const isThrough = (k: KickKind): k is 'through' | 'lobthrough' => k === 'through' || k === 'lobthrough';
+export const ruleFor = (k: KickKind, l: AssistLevel): AssistRule => (isThrough(k) ? THROUGH_ASSIST : PASS_ASSIST)[l];
 export const SHOT_ASSIST: Record<AssistLevel, { bend: number; close: number }> = { assisted: { bend: 12 * D, close: 0.6 }, semi: { bend: 5 * D, close: 0.25 }, manual: { bend: 0, close: 0 } };
 
-export interface Mate { id: number; x: number; z: number; vx: number; vz: number }
+export interface Mate { id: number; x: number; z: number; vx: number; vz: number; /** top speed */ top?: number; /** 0 marked, 1 free */ open?: number }
 export interface Kick { kind: KickKind; vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; /** direction asked for and direction given, before any human error */ asked: number; given: number; target: number | null; /** where it is meant to arrive */ tx: number; tz: number; time: number }
 
 const isAir = (k: PassKind): boolean => k === 'lob' || k === 'cross' || k === 'lobthrough';
 /** metres the player asked for with this much of the bar */
-export const askedDistance = (k: PassKind, p: number): number => (isAir(k) ? lerp(12, 58, clamp01(p)) : lerp(5, 46, Math.pow(clamp01(p), 1.15)));
-export const arrive = (k: PassKind, d: number): number => (k === 'driven' ? 11.5 : k === 'through' ? 4 : 6.2 + Math.min(2.8, d * 0.09));
-const rollTime = (v0: number, d: number): number => d / Math.max(1, v0 * 0.78);
+export const askedDistance = (k: PassKind, p: number): number => (isAir(k) ? lerp(12, 58, clamp01(p)) : lerp(4, 42, Math.pow(clamp01(p), 1.3)));
+/** and the other way round: the bar that asks for this distance */
+export const powerFor = (air: boolean, d: number): number => (air ? clamp((d - 12) / 46, 0.02, 1) : Math.pow(clamp((d - 4) / 38, 0.004, 1), 1 / 1.3));
+export const arrive = (k: PassKind, d: number): number => (k === 'driven' ? 12 : k === 'through' ? 6.5 : 7.8 + Math.min(2.6, d * 0.1));
 
 /** picks who the player most likely means: nearest to the aim first, then nearest to the asked distance */
 export function pickMate(b: { x: number; z: number }, aim: number, want: number, mates: Mate[], cone: number, skip = -1): Mate | null {
   let best: Mate | null = null, bc = 1e9;
-  for (const m of mates) { if (m.id === skip) continue; const dx = m.x - b.x, dz = m.z - b.z, d = Math.hypot(dx, dz); if (d < 2.5) continue; const a = Math.abs(angDiff(Math.atan2(dx, dz), aim)); if (a > cone) continue; const c = a / cone + 0.45 * Math.abs(Math.log(d / Math.max(want, 4))); if (c < bc) { bc = c; best = m; } }
+  for (const m of mates) { if (m.id === skip) continue; const dx = m.x - b.x, dz = m.z - b.z, d = Math.hypot(dx, dz); if (d < 2.5) continue; const t = 0.25 + d / 18, a = Math.min(Math.abs(angDiff(Math.atan2(dx, dz), aim)), Math.abs(angDiff(Math.atan2(dx + m.vx * t, dz + m.vz * t), aim)) + 0.03); if (a > cone) continue; const c = a / cone + 0.4 * Math.abs(Math.log(d / Math.max(want, 4))) + 0.3 * (1 - (m.open ?? 1)); if (c < bc) { bc = c; best = m; } }
   return best;
 }
 
-export function solvePass(kind: PassKind, b: Ball, aim: number, power: number, mates: Mate[], rule: AssistRule, attack = 1): Kick {
+export function solvePass(kind: PassKind, b: Ball, aim: number, power: number, mates: Mate[], rule: AssistRule, attack = 1, foes: Foe[] = []): Kick {
+  if (isThrough(kind) && rule.bend > 0) {
+    const s = findSpace(kind, b, aim, power, mates, rule, attack, foes); if (s) {
+      const out: Kick = { kind, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, asked: aim, given: s.dir, target: s.mate.id, tx: s.x, tz: s.z, time: Math.max(s.tb, s.tr) }, ux = Math.sin(s.dir), uz = Math.cos(s.dir);
+      if (kind === 'lobthrough') { const spin = (x: number, z: number): [number, number, number] => [-z * 26, 0, x * 26], f = solveFlight(b, s.x, R, s.z, { elev: 40 * D }, spin); [out.wx, out.wy, out.wz] = spin(ux, uz); out.vx = f.vx; out.vy = f.vy; out.vz = f.vz; return out; }
+      if (s.bow) { const q = bowed(b, s); if (Math.abs(angDiff(q.dir, aim)) <= rule.bend) { out.given = q.dir; out.vx = q.vx; out.vz = q.vz; out.wx = q.vz / R; out.wz = -q.vx / R; out.wy = q.wy; return out; } }
+      out.vx = ux * s.v; out.vz = uz * s.v; out.wx = out.vz / R; out.wz = -out.vx / R; return out;
+    }
+  }
   const want = askedDistance(kind, power), m = rule.bend > 0 ? pickMate(b, aim, want, mates, rule.cone) : null; let dir = aim, dist = want, air = isAir(kind), elev = kind === 'cross' ? lerp(24, 34, 1 - power) * D : kind === 'lobthrough' ? 36 * D : lerp(46, 34, power) * D;
   if (m) {
     // where will they be when it gets there? lead the run, more so for a through ball
     let tx = m.x, tz = m.z; const v = Math.hypot(m.vx, m.vz), thru = kind === 'through' || kind === 'lobthrough';
     for (let i = 0; i < 4; i++) {
-      const d = Math.hypot(tx - b.x, tz - b.z), t = air ? 0.6 + d * 0.042 : rollTime(rollSpeed(d, arrive(kind, d)), d);
-      if (thru) { const run = v > 1.5 ? Math.atan2(m.vx, m.vz) : (attack * Math.PI) / 2, lead = clamp(v, 3.5, 6.5) * t + lerp(2, 5, power); tx = clamp(m.x + Math.sin(run) * lead, -FIELD.X + 1.5, FIELD.X - 1.5); tz = clamp(m.z + Math.cos(run) * lead, -FIELD.Z + 1, FIELD.Z - 1); } else { tx = m.x + m.vx * t * 0.9; tz = m.z + m.vz * t * 0.9; }
+      const d = Math.hypot(tx - b.x, tz - b.z), t = air ? 0.6 + d * 0.042 : rollRun(0, d, arrive(kind, d)).t;
+      if (thru) { const run = v > 1.5 ? Math.atan2(m.vx, m.vz) : (attack * Math.PI) / 2, lead = clamp(v, 2, 6) * t * 0.8 + lerp(1, 4, power); tx = m.x + Math.sin(run) * lead; tz = m.z + Math.cos(run) * lead; } else { tx = clamp(m.x + m.vx * t * 0.9, 2 - FIELD.X, FIELD.X - 2); tz = clamp(m.z + m.vz * t * 0.9, 1.8 - FIELD.Z, FIELD.Z - 1.8); if (Math.abs(m.z) > FIELD.Z - 1.8) tz = m.z; }
     }
     const ideal = Math.atan2(tx - b.x, tz - b.z), id = Math.hypot(tx - b.x, tz - b.z); dir = aim + clamp(angDiff(ideal, aim), -rule.bend, rule.bend); dist = lerp(want, id, rule.close);
   }
@@ -45,7 +59,10 @@ export function solvePass(kind: PassKind, b: Ball, aim: number, power: number, m
     // back spin holds a lob up; a cross also bends away from the keeper
     const curl = kind === 'cross' ? Math.sign(b.z || 1) * -attack * 22 : 0, back = kind === 'cross' ? 10 : 22, spin = (x: number, z: number): [number, number, number] => [-z * back, curl, x * back], f = solveFlight(b, tx, kind === 'cross' ? 1.7 : kind === 'lob' ? 0.9 : R, tz, { elev }, spin);
     [out.wx, out.wy, out.wz] = spin(ux, uz); out.vx = f.vx; out.vy = f.vy; out.vz = f.vz; out.time = f.t;
-  } else { const v = Math.min(27, rollSpeed(dist, arrive(kind, dist))); out.vx = ux * v; out.vz = uz * v; out.wx = out.vz / R; out.wz = -out.vx / R; out.vy = kind === 'driven' ? 0.55 : 0; out.time = rollTime(v, dist); }
+  } else {
+    // a closing gap wants a firmer ball
+    let end = arrive(kind, dist); if (m && foes.length) { let bo = 0; const e0 = end; for (const k of [0, 1.6, 3.2]) { const o = laneOdds(b, tx, tz, Math.min(27, rollSpeed(dist, e0 + k)), foes) - k * 0.02; if (o > bo + 0.04) { bo = o; end = e0 + k; } } }
+    const v = Math.min(27, rollSpeed(dist, end)); out.vx = ux * v; out.vz = uz * v; out.wx = out.vz / R; out.wz = -out.vx / R; out.vy = kind === 'driven' ? 0.55 : 0; out.time = rollRun(v, dist).t; }
   return out;
 }
 

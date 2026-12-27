@@ -31,7 +31,8 @@ export function stepBall(b: Ball, dt: number, onHit?: (h: Hit, speed: number, si
     if (s > 0.25) { const j = Math.min(GRIP * G * dt, s / (1 + 1 / INERTIA)), fx = (-sx / s) * j, fz = (-sz / s) * j; b.vx += fx; b.vz += fz; b.wz += fx / (INERTIA * R); b.wx -= fz / (INERTIA * R); }
     else { b.wx = b.vz / R; b.wz = -b.vx / R; }
     const h = Math.hypot(b.vx, b.vz), nh = Math.max(0, h - ROLL * dt), q = h > 1e-6 ? nh / h : 0; b.vx *= q; b.vz *= q; if (nh < 0.03) { b.vx = b.vz = 0; b.wx = b.wz = 0; } else { b.wx *= q; b.wz *= q; }
-    b.wy *= 1 - 1.5 * dt;
+    // side spin makes a rolling ball drift, a little and then less
+    if (Math.abs(b.wy) > 1) { const c = 0.0045 * b.wy * dt, vx = b.vx; b.vx += c * b.vz; b.vz -= c * vx; } b.wy *= 1 - 0.7 * dt;
   }
   const px = b.x; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
   if (b.y < R) {
@@ -80,6 +81,9 @@ function collide(b: Ball, px: number, dt: number, hit?: (h: Hit, s: number, side
 
 /** launch speed for a rolling ball that must still be moving at `vf` after `d` metres (exact for this drag model) */
 export const rollSpeed = (d: number, vf: number): number => Math.sqrt((vf * vf + ROLL / DRAG) * Math.exp(2 * DRAG * d) - ROLL / DRAG);
+/** after d metres: how long it took and how fast it still is (exact). Give the finishing speed instead to get the launch. */
+const KR = Math.sqrt(DRAG * ROLL), KS = Math.sqrt(DRAG / ROLL);
+export function rollRun(v0: number, d: number, end?: number): { v: number; t: number } { const v = end !== undefined ? rollSpeed(d, end) : v0, e2 = end !== undefined ? end * end : (v * v + ROLL / DRAG) * Math.exp(-2 * DRAG * d) - ROLL / DRAG; if (e2 <= 0) return { v: end !== undefined ? v : 0, t: 9 }; const e = Math.sqrt(e2); return { v: end !== undefined ? v : e, t: (Math.atan(v * KS) - Math.atan(e * KS)) / KR }; }
 /** how far a ball rolled at v travels before it is down to vf */
 export const rollDistance = (v: number, vf: number): number => Math.log((v * v + ROLL / DRAG) / (vf * vf + ROLL / DRAG)) / (2 * DRAG);
 export function kickBall(b: Ball, vx: number, vy: number, vz: number, wx = 0, wy = 0, wz = 0): void { b.vx = vx; b.vy = vy; b.vz = vz; b.wx = wx; b.wy = wy; b.wz = wz; }
